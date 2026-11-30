@@ -85,8 +85,8 @@
     assert(settings.getBoundingClientRect().width===settingsWidth,'Icon button keeps its width when units change');
     assert(menu.querySelector('[data-view]').dataset.view==='side-panel','Side panel comes first');
     assert(menu.querySelector('[data-view=side-panel]').getAttribute('aria-pressed')==='true','Side panel is selected by default');
-    const optionFont=getComputedStyle(menu.querySelector('[data-unit]')).font;
-    assert([...menu.querySelectorAll('.settings-options button')].every(button=>getComputedStyle(button).font===optionFont),'All settings segments use one typography');
+    const optionStyle=getComputedStyle(menu.querySelector('[data-unit]'));
+    assert([...menu.querySelectorAll('.settings-options button')].every(button=>{const style=getComputedStyle(button);return style.fontFamily===optionStyle.fontFamily&&style.fontSize===optionStyle.fontSize&&style.fontWeight===optionStyle.fontWeight&&style.lineHeight===optionStyle.lineHeight}),'All settings segments use one typography and size');
     assert(getComputedStyle(menu).maxHeight==='none'&&getComputedStyle(menu).overflowY==='visible','Dropdown has no height cap or internal scrolling');
     assert(menu.querySelector('[aria-label=Units] .settings-label svg')&&menu.querySelector('[aria-label=Theme] .settings-label svg'),'Existing Figma headings remain unchanged');
     click(menu.querySelector('[data-theme-choice=light]'));
