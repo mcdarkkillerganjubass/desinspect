@@ -61,7 +61,15 @@
       }
       for(const [el,values]of attributes)if(values.has('style'))values.get('style').expected=el.getAttribute('style');
     }
-    function setContext(key){if(active!==key){active=key;render();}}
+    function setContext(key,preserveFrom){
+      if(active===key)return;
+      if(preserveFrom){
+        const copy=contexts=>{if(contexts.has(preserveFrom))contexts.set(key,contexts.get(preserveFrom));};
+        for(const values of attributes.values())for(const state of values.values())copy(state.contexts);
+        for(const groups of elements.values())for(const state of groups.values())for(const contexts of state.targets.values())copy(contexts);
+      }
+      active=key;render();
+    }
     function compare(value){after=value;render();}
     function target(el,p){if(p.startsWith('@'))return attributes.get(el)?.get(p.slice(1))?.contexts.get(active);return elements.get(el)?.get(family(p))?.targets.get(p)?.get(active);}
     function prepare(el,p,expression,readSource){

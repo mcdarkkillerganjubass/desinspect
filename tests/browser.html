@@ -47,7 +47,11 @@
     assert(inspectLabel.getAttribute('viewBox')==='0 0 58 20','Inspect retains Figma text line box');
     assert(inspectLabel.getBBox().y>4 && inspectLabel.getBBox().y<4.5,'Inspect ink baseline offset matches Figma');
     assert(inspectToggle.getBoundingClientRect().width===88 && inspectToggle.getBoundingClientRect().height===24,'Active inspect button is 88 by 24');
-    const autoSelectorWidth=panel.querySelector('.settings-button').getBoundingClientRect().width;
+    const settingsWidth=panel.querySelector('.settings-button').getBoundingClientRect().width;
+    assert(settingsWidth===24,'Settings uses the pipette button dimensions');
+    for(let attempt=0;attempt<30&&!panel.querySelector('.settings-icon').style.getPropertyValue('--settings-icon');attempt++)await tick();
+    assert(panel.querySelector('.settings-icon').style.getPropertyValue('--settings-icon').includes('blob:'),'Exact Figma settings SVG loaded');
+    assert(panel.querySelector('.settings-icon').getBoundingClientRect().width===16,'Settings icon retains native 16px size');
     assert(panel.querySelector('.eyedropper-button').getBoundingClientRect().width===24,'Pipette button is 24px wide');
 
     click(inspectToggle);
@@ -58,13 +62,31 @@
     const settings=inspectorRoot.querySelector('.settings-button'),menu=inspectorRoot.querySelector('.settings-menu');
     click(settings);
     assert(!menu.hidden && settings.getAttribute('aria-expanded')==='true','Settings opens');
-    assert([...menu.querySelectorAll('.settings-label')].map(n=>n.getAttribute('aria-label')).join(',')==='Units,Theme','Two settings sections');
+    const pipette=panel.querySelector('.eyedropper-button');
+    pipette.setAttribute('aria-pressed','true');
+    for(const pressed of [false,true]){
+      if(pressed){settings.dataset.pointerPressed='true';pipette.dataset.pointerPressed='true';}
+      const actual=getComputedStyle(settings),expected=getComputedStyle(pipette);
+      assert(actual.backgroundColor===expected.backgroundColor&&actual.color===expected.color,'Settings matches pipette active and pressed colors');
+    }
+    delete settings.dataset.pointerPressed;delete pipette.dataset.pointerPressed;pipette.setAttribute('aria-pressed','false');
+    assert([...menu.querySelectorAll('.settings-label')].map(n=>n.getAttribute('aria-label')).join(',')==='Units,Theme,View','Units, theme and view settings sections');
+    const unitButtons=[...menu.querySelectorAll('[data-unit]')];
+    const unitWidths=unitButtons.map(b=>b.getBoundingClientRect().width);
+    for(const button of unitButtons){
+      click(button);
+      assert(unitButtons.every((b,index)=>Math.abs(b.getBoundingClientRect().width-unitWidths[index])<.01),'Unit segment widths remain fixed when selecting '+button.dataset.unit);
+    }
     const remOption=menu.querySelector('[data-unit=rem]'),remBounds=remOption.getBoundingClientRect();
     remOption.dispatchEvent(new MouseEvent('pointerdown',{bubbles:true,composed:true,cancelable:true,clientX:remBounds.left+remBounds.width/2,clientY:remBounds.top+remBounds.height/2}));
     assert(!menu.hidden,'Pointerdown inside closed Shadow DOM must not dismiss settings');
     click(remOption);
-    assert(!menu.hidden && inspectorRoot.querySelector('.unit-label').getAttribute('aria-label')==='rem','Unit selection updates summary and keeps menu open');
-    assert(settings.getBoundingClientRect().width<autoSelectorWidth,'Selector shrinks to fit the shorter unit label');
+    assert(!menu.hidden && menu.querySelector('[data-unit=rem]').getAttribute('aria-pressed')==='true','Unit selection updates summary and keeps menu open');
+    assert(settings.getBoundingClientRect().width===settingsWidth,'Icon button keeps its width when units change');
+    assert(menu.querySelector('[data-view]').dataset.view==='side-panel','Side panel comes first');
+    assert(menu.querySelector('[data-view=side-panel]').getAttribute('aria-pressed')==='true','Side panel is selected by default');
+    assert(getComputedStyle(menu).maxHeight==='none'&&getComputedStyle(menu).overflowY==='visible','Dropdown has no height cap or internal scrolling');
+    assert(menu.querySelector('[aria-label=Units] .settings-label svg')&&menu.querySelector('[aria-label=Theme] .settings-label svg'),'Existing Figma headings remain unchanged');
     click(menu.querySelector('[data-theme-choice=light]'));
     assert(inspectorRoot.host.dataset.theme==='light' && !menu.hidden,'Theme selection applies without closing');
     click(menu.querySelector('[data-theme-choice=dark]'));
@@ -74,7 +96,7 @@
     click(menu.querySelector('[data-theme-choice=light]'));
     click(menu.querySelector('[data-unit=auto]'));
     settings.focus();await tick();assert(!menu.hidden,'Moving focus does not dismiss dropdown');
-    assert(menu.getBoundingClientRect().width===270 && menu.getBoundingClientRect().height===124,'Exact dropdown dimensions');
+    assert(menu.getBoundingClientRect().width===270 && menu.lastElementChild.getBoundingClientRect().bottom<=menu.getBoundingClientRect().bottom,'Dropdown fits all settings without clipping');
     for(const option of menu.querySelectorAll('[data-theme-choice]')){assert(option.querySelectorAll('.figma-icon').length===2,'Theme option has an icon and label');assert(option.firstElementChild.getBoundingClientRect().width===16,'Theme glyph retains 16px size');}
     click(inspectToggle);assert(menu.hidden,'Other header control dismisses menu');click(inspectToggle);
     click(settings);click(trigger);assert(menu.hidden,'Outside click dismisses menu');

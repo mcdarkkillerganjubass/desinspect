@@ -3,7 +3,11 @@ importScripts('review.js');
 const reviewStore=designInspectReview.createStore(chrome);
 const channel = "design-inspect";
 const files = ["design-tokens.js", "figma-icons.js", "geometry.js", "css-values.js", "layout-icons.js", "spacing.js", "box-model.js", "review.js", "review-overrides.js", "review-panel.js", "inspect.js"];
-const send = (tabId, frameId, message) => chrome.tabs.sendMessage(tabId, {channel, ...message}, {frameId}).catch(() => null);
+const notifyPanel = (tabId, message) => chrome.runtime.sendMessage({channel:'design-inspect-panel', tabId, ...message}).catch(() => null);
+const send = (tabId, frameId, message) => {
+  if(frameId===0 && ['review-updated','review-clear','review-view','review-reset-preview','destroy'].includes(message.type))notifyPanel(tabId,message);
+  return chrome.tabs.sendMessage(tabId, {channel, ...message}, {frameId}).catch(() => null);
+};
 const state = tabId => send(tabId, 0, {type:"get-state"});
 const frames = async tabId => (await chrome.webNavigation.getAllFrames({tabId})) || [];
 const fontCache=new Map();
@@ -11,6 +15,9 @@ const frameAccessOrigins=new Map();
 let captureBusy=false, lastCapture=0;
 const pixelCache=new Map();
 const hoverPins=new Map();
+const panelConnections=new Map();
+const viewChoices=new Map();
+chrome.sidePanel?.setOptions({enabled:false}).catch(error=>console.debug('Design Inspect side panel:',error.message));
 
 async function pinHover(tabId) {
   const target={tabId};
@@ -70,10 +77,17 @@ async function attachFrames(tabId) {
   await send(tabId, 0, {type:"frame-status", blocked, origins:frameAccessOrigins.get(tabId)});
   return blocked;
 }
-async function toggle(tab) {
+async function toggle(tab, initialView=viewChoices.get(tab.id)||'side-panel') {
+  // The native callback retains the action gesture while preparing a new tab's panel.
+  const opening=initialView==='side-panel'?new Promise(resolve=>{
+    chrome.sidePanel.setOptions({tabId:tab.id,path:`sidepanel.html?tabId=${tab.id}`,enabled:true},()=>{
+      if(chrome.runtime.lastError){resolve(Error(chrome.runtime.lastError.message));return;}
+      chrome.sidePanel.open({tabId:tab.id}).then(()=>resolve(null),resolve);
+    });
+  }):Promise.resolve(null);
   try {
-    if (await state(tab.id)) {frameAccessOrigins.delete(tab.id);pixelCache.delete(tab.id);await releaseHover(tab.id);await broadcast(tab.id, {type:"destroy"});}
-    else {await inject(tab.id, 0); await attachFrames(tab.id);}
+    if (await state(tab.id)) {await opening;frameAccessOrigins.delete(tab.id);pixelCache.delete(tab.id);await releaseHover(tab.id);await broadcast(tab.id, {type:"destroy"});await chrome.sidePanel?.setOptions({tabId:tab.id,enabled:false});}
+    else {await inject(tab.id, 0);await attachFrames(tab.id);const error=await opening;if(error)throw error;await send(tab.id,0,{type:'set-view',view:initialView});}
     await chrome.action.setBadgeText({tabId:tab.id, text:""});
     await chrome.action.setTitle({tabId:tab.id, title:"Toggle Design Inspect"});
   } catch (error) {
@@ -91,9 +105,40 @@ function originPattern(url) {
   } catch { return null; }
 }
 async function handle(message, sender) {
+  if(!sender.tab && sender.url?.startsWith(chrome.runtime.getURL('sidepanel.html')+'?')){
+    const tabId=Number(new URL(sender.url).searchParams.get('tabId'));
+    if(!Number.isInteger(tabId)||tabId<0||message.tabId!==tabId)return;
+    if(message.type==='panel-ready')return send(tabId,0,{type:'get-panel-state'});
+    if(message.type==='panel-visibility'&&typeof message.visible==='boolean'){
+      const port=panelConnections.get(tabId);if(port)port.panelVisible=message.visible;
+      return send(tabId,0,{type:'set-view',view:message.visible?'side-panel':'popover'});
+    }
+    if(message.type==='panel-settings')return send(tabId,0,{type:'panel-settings',settings:message.settings});
+    if(!['set-view','close','settings-icon','review-assets','review-operation','review-target','review-compare','pick','shortcut','modifiers','font','open-access','toggle-pinned-inspect','release-hover'].includes(message.type))return;
+    sender={...sender,tab:{id:tabId},frameId:0};
+  }
   const tabId = sender.tab?.id;
   if (tabId === undefined || !Number.isInteger(sender.frameId)) return;
   const frameId = sender.frameId;
+  if(message.type==='set-view'&&frameId===0){
+    if(!['popover','side-panel'].includes(message.view))return;
+    chrome.tabs.sendMessage(tabId,{channel,type:'preserve-view'}).catch(()=>null);
+    if(message.view==='side-panel'){
+      // Call before any await: Chrome does not carry the content-script gesture across it.
+      await chrome.sidePanel.open({tabId});
+      await send(tabId,0,{type:'set-view',view:message.view});
+    }else{
+      await send(tabId,0,{type:'set-view',view:message.view});
+      if(chrome.sidePanel.close)await chrome.sidePanel.close({tabId});
+      else {
+        await chrome.sidePanel.setOptions({tabId,enabled:false});
+        await chrome.sidePanel.setOptions({tabId,enabled:true});
+      }
+    }
+    return {ok:true};
+  }
+  if(message.type==='panel-state'&&frameId===0){viewChoices.set(tabId,message.state.view);return notifyPanel(tabId,{type:'panel-state',state:message.state});}
+  if(message.type==='settings-icon'&&frameId===0)return {svg:await (await fetch(chrome.runtime.getURL('assets/icons/settings.svg'))).text()};
   if(message.type==='review-open-spacing'){
     const current=await state(tabId);
     if(current?.activeFrameId!==frameId||typeof message.anchorId!=='string'||message.anchorId.length>100||!(/^(?:margin|padding)-(?:top|right|bottom|left)$|^(?:row|column)-gap$/).test(message.property))return;
@@ -175,10 +220,14 @@ async function handle(message, sender) {
     const current=await state(tabId);
     if(current?.mode==='inspect' && current.activeFrameId===message.frameId && Number.isInteger(message.nodeId))await send(tabId,current.activeFrameId,{type:'pick',nodeId:message.nodeId});
   } else if (message.type === "ready") {
+    if(frameId===0)await chrome.sidePanel?.setOptions({tabId,path:`sidepanel.html?tabId=${tabId}`,enabled:true});
+    if(frameId===0&&panelConnections.get(tabId)?.panelVisible)await send(tabId,0,{type:'set-view',view:'side-panel'});
     const current = await state(tabId);
     if (current) await send(tabId, frameId, {type:"configure", frameId, ...current});
     else if (frameId !== 0) await send(tabId, frameId, {type:"destroy"});
   } else if (message.type === "close" && frameId === 0) {
+    await chrome.sidePanel?.setOptions({tabId,enabled:false});
+    await send(tabId,0,{type:'destroy'});
     frameAccessOrigins.delete(tabId);pixelCache.delete(tabId);await releaseHover(tabId);await broadcast(tabId, {type:"destroy"}, 0);
   } else if (message.type === "settings" && frameId === 0) {
     const current = await state(tabId);
@@ -213,8 +262,25 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   handle(message, sender).then(respond, error => {console.warn("Design Inspect", error); respond({error:error.message});});
   return true;
 });
+chrome.runtime.onConnect?.addListener(port=>{
+  if(!port.name.startsWith('design-inspect-panel:')||!port.sender?.url?.startsWith(chrome.runtime.getURL('sidepanel.html')+'?'))return;
+  const tabId=Number(new URL(port.sender.url).searchParams.get('tabId'));
+  if(!Number.isInteger(tabId)||port.name!==`design-inspect-panel:${tabId}`)return;
+  panelConnections.set(tabId,port);
+  port.panelVisible=true;
+  port.onDisconnect.addListener(async()=>{
+    if(panelConnections.get(tabId)!==port)return;
+    panelConnections.delete(tabId);
+    if((await state(tabId))?.view==='side-panel')await send(tabId,0,{type:'set-view',view:'popover'});
+  });
+});
+chrome.sidePanel?.onClosed?.addListener(({tabId})=>{
+  if(!Number.isInteger(tabId))return;
+  const port=panelConnections.get(tabId);if(port)port.panelVisible=false;
+  send(tabId,0,{type:'set-view',view:'popover'});
+});
 chrome.webNavigation.onCommitted.addListener(async ({tabId, frameId}) => {
-  if(frameId===0){frameAccessOrigins.delete(tabId);pixelCache.delete(tabId);await releaseHover(tabId);}
+  if(frameId===0){frameAccessOrigins.delete(tabId);pixelCache.delete(tabId);await releaseHover(tabId);if(panelConnections.has(tabId))notifyPanel(tabId,{type:'panel-unavailable'});}
   if (frameId !== 0) {
     const current = await state(tabId);
     if (current?.activeFrameId === frameId) {
@@ -224,8 +290,11 @@ chrome.webNavigation.onCommitted.addListener(async ({tabId, frameId}) => {
   }
 });
 chrome.webNavigation.onDOMContentLoaded.addListener(async ({tabId, frameId}) => {
+  if(frameId===0&&panelConnections.get(tabId)?.panelVisible){
+    try{await inject(tabId,0);await attachFrames(tabId);}catch{notifyPanel(tabId,{type:'panel-unavailable'});}
+  }
   if (frameId !== 0 && await state(tabId)) await attachFrames(tabId);
 });
 
 chrome.debugger.onDetach.addListener(source=>{if(source.tabId!==undefined&&hoverPins.has(source.tabId)){hoverPins.delete(source.tabId);send(source.tabId,0,{type:'hover-pin-lost'});}});
-chrome.tabs.onRemoved.addListener(tabId=>{frameAccessOrigins.delete(tabId);pixelCache.delete(tabId);releaseHover(tabId);reviewStore.run(tabId,'close').catch(error=>console.warn('Review close:',error));});
+chrome.tabs.onRemoved.addListener(tabId=>{viewChoices.delete(tabId);frameAccessOrigins.delete(tabId);pixelCache.delete(tabId);releaseHover(tabId);reviewStore.run(tabId,'close').catch(error=>console.warn('Review close:',error));});

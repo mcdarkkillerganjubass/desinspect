@@ -63,6 +63,8 @@ Quick manual check:
 
 ## Use and Inspect
 
+The settings menu includes **View → Side panel / Popover**, with Side panel selected by default. Popover floats over the website; Side panel opens the same inspector in Chrome's native column for the current tab. Selection, units, theme, live corrections and Fix notes are shared between the two views. Switching views preserves previews while Chrome adjusts the page viewport; ordinary viewport changes still use separate review contexts. Chrome controls the column's side and width. Requires Chrome 116 or newer.
+
 **Inspect** intercepts page pointer and keyboard actions while leaving scrolling available. Clicking selects an element. The floating panel shows properties for a single selection. Drag its header to move it without resizing the website. Use **Alt+Shift+P** while hovering a page element to pin its CSS `:hover` state and enter Inspect without moving the pointer; this Chrome-only feature uses the debugger permission and applies to the main frame.
 
 **Use** hides highlights and allows normal website interaction. Open a dropdown or modal, then return to Inspect. Switching modes preserves the selection while its elements remain in the document. The mode controls preserve page focus and intercept their own pointer events before document-level outside-click handlers, so typical click-opened dropdowns stay open.
@@ -240,6 +242,8 @@ For the unpacked-extension integration checks, use Node.js 22+ and a Chrome/Chro
 ```sh
 CHROME_BIN="/absolute/path/to/chrome" node tests/extension.cjs
 ```
+
+Run `DEFAULT_PANEL_TEST=1 node tests/extension.cjs` to check first activation in the native column. Run `SIDE_SPACING_TEST=1 node tests/extension.cjs` to verify that padding, margin and gap badges still open their editor beside the clicked number on the page, including iframe coordinate translation. Run `SIDE_PANEL_TEST=1 node tests/extension.cjs` for real native-column opening and reopening, layout, main-page and cross-origin frame selection/editing, unit/theme/mode synchronization, Before/After, shared Fix notes and return to Popover. Native close events are also checked when the test browser supports them.
 
 Run `REVIEW_TEST=1 node tests/extension.cjs` for the recording UI, original-to-final differences, comments, reset, comparison, viewport separation, SPA URLs, permitted frames, Markdown download, reload, Stop/New, and tab closure. `node review.test.cjs` covers the model/export and mocked storage, worker restart, independent tabs, browser-session loss, concurrency, and write failures. These checks do not claim full browser-cascade or arbitrary application rerender support.
 

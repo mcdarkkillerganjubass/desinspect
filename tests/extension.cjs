@@ -15,18 +15,18 @@ async function until(fn, message) {
 }
 class CDP {
   static async connect(url) {const c = new CDP(); c.socket = new WebSocket(url); c.pending = new Map(); c.errors=[]; c.id = 0; await new Promise((r,j) => {c.socket.onopen = r; c.socket.onerror = j;}); c.socket.onmessage = e => {const m = JSON.parse(e.data); if(m.method==='Runtime.exceptionThrown')c.errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text); if(m.id) {const p=c.pending.get(m.id); if(p) {c.pending.delete(m.id); m.error ? p.reject(Error(m.error.message)) : p.resolve(m.result);}}}; return c;}
-  call(method, params = {}) {const id=++this.id; return new Promise((resolve,reject) => {const timeout=setTimeout(()=>{this.pending.delete(id);reject(Error(`CDP timeout: ${method}`));},10000);this.pending.set(id,{resolve:value=>{clearTimeout(timeout);resolve(value);},reject:error=>{clearTimeout(timeout);reject(error);}});this.socket.send(JSON.stringify({id,method,params}));});}
+  call(method, params = {}) {const id=++this.id,callSite=new Error('CDP '+method); return new Promise((resolve,reject) => {const timeout=setTimeout(()=>{this.pending.delete(id);reject(Error(`CDP timeout: ${method}`));},10000);this.pending.set(id,{resolve:value=>{clearTimeout(timeout);resolve(value);},reject:error=>{clearTimeout(timeout);callSite.message+=': '+error.message;reject(callSite);}});this.socket.send(JSON.stringify({id,method,params}));});}
   async eval(expression, contextId) {const r=await this.call('Runtime.evaluate',{expression,contextId,awaitPromise:true,returnByValue:true,userGesture:true}); if(r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value;}
   close() {this.socket.close();}
 }
 const sandbox = mkdtempSync(join(tmpdir(),'design-inspect-test-'));
-let chrome, page, worker;
+let chrome, page, worker, sidePage, sitePage;
 const sockets = new Set();
 const makeServer = () => {
   const server = createServer((req,res) => {
     const pathname=new URL(req.url,'http://localhost').pathname;
     const fixtureFiles=['design-tokens.js','figma-icons.js','geometry.js','css-values.js','layout-icons.js','spacing.js','box-model.js','inspect.js'];
-    if(pathname==='/browser.html'||fixtureFiles.some(file=>pathname==='/'+file)||['/fonts/InterVariable.woff2','/fonts/GoogleSansCode.ttf'].includes(pathname)){
+    if(pathname==='/browser.html'||fixtureFiles.some(file=>pathname==='/'+file)||['/assets/icons/settings.svg','/fonts/InterVariable.woff2','/fonts/GoogleSansCode.ttf'].includes(pathname)){
       const file=pathname==='/browser.html'?'tests/browser.html':pathname.slice(1);
       res.setHeader('Content-Type',pathname.endsWith('.js')?'application/javascript':pathname.endsWith('.html')?'text/html':'application/octet-stream');res.end(readFileSync(join(repo,file)));return;
     }
@@ -91,7 +91,7 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
   // Only the test copy pre-grants localhost; 127.0.0.1 stays denied.
   manifest.host_permissions=process.env.EYEDROPPER_TEST?['<all_urls>']:['http://localhost/*'];
   writeFileSync(join(extension,'manifest.json'),JSON.stringify(manifest));
-  for(const file of ['background.js','design-tokens.js','figma-icons.js','geometry.js','css-values.js','layout-icons.js','spacing.js','box-model.js','review.js','review-overrides.js','review-panel.js','inspect.js']) copyFileSync(join(repo,file),join(extension,file));
+  for(const file of ['sidepanel.html','background.js','design-tokens.js','figma-icons.js','geometry.js','css-values.js','layout-icons.js','spacing.js','box-model.js','review.js','review-overrides.js','review-panel.js','inspect.js']) copyFileSync(join(repo,file),join(extension,file));
   require('node:fs').cpSync(join(repo,'assets','icons'),join(extension,'assets','icons'),{recursive:true});
   require('node:fs').mkdirSync(join(extension,'assets','fix-notes'),{recursive:true});
   for(const file of ['copyAll','record','pencil','complete','copy','more','folder','delete','edit'])copyFileSync(join(repo,'assets','fix-notes',file+'.svg'),join(extension,'assets','fix-notes',file+'.svg'));
@@ -101,7 +101,13 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
   let stderr=''; chrome.stderr.on('data',b=>stderr+=b);
   const port=await until(()=>{try{return readFileSync(join(sandbox,'profile','DevToolsActivePort'),'utf8').split('\n')[0];}catch{return null;}},'debugging port');
   const targets=()=>fetch(`http://127.0.0.1:${port}/json/list`).then(r=>r.json());
-  const target=await until(async()=>(await targets()).find(t=>t.type==='service_worker' && t.url.startsWith('chrome-extension://') && t.url.endsWith('/background.js')),'extension worker');
+  const target=await until(async()=>{
+    for(const candidate of (await targets()).filter(t=>t.type==='service_worker'&&t.url.startsWith('chrome-extension://')&&t.url.endsWith('/background.js'))){
+      const connection=await CDP.connect(candidate.webSocketDebuggerUrl);
+      await connection.call('Runtime.enable');
+      try{if(await connection.eval("globalThis.chrome?.runtime?.getManifest?.()?.name==='Design Inspect'"))return candidate;}finally{connection.close();}
+    }
+  },'Design Inspect extension worker');
   worker=await CDP.connect(target.webSocketDebuggerUrl);
   await worker.call('Runtime.enable');
   const url=`http://localhost:${main.address().port}/${process.env.BROWSER_TEST?'browser.html':''}`;
@@ -115,7 +121,26 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
     assert.equal(result.status,'pass',result.text);console.log(result.text);return;
   }
   await until(()=>page.eval("document.querySelectorAll('iframe').length===3 && [...document.querySelectorAll('iframe')].every(f=>f.contentWindow)"),'frames loaded');
-  await worker.eval(`toggle({id:${tabId}})`);
+  if(process.env.DEFAULT_PANEL_TEST){
+    await worker.eval(`globalThis.originalTestHandle=handle;handle=(message,sender)=>message.type==='test-action'?toggle(sender.tab):originalTestHandle(message,sender);chrome.scripting.executeScript({target:{tabId:${tabId}},func:()=>{const button=document.createElement('button');button.textContent='Open inspector';button.style.cssText='position:fixed;left:0;top:0;width:120px;height:30px;z-index:2147483647';button.onclick=()=>{button.remove();chrome.runtime.sendMessage({channel:'design-inspect',type:'test-action'});};document.body.append(button);}})`);
+    await page.call('Input.dispatchMouseEvent',{type:'mousePressed',x:20,y:10,button:'left',clickCount:1});
+    await page.call('Input.dispatchMouseEvent',{type:'mouseReleased',x:20,y:10,button:'left',clickCount:1});
+    await until(()=>worker.eval(`state(${tabId}).then(s=>s?.view==='side-panel')`),'Side panel is the default');
+    const nativeTarget=await until(async()=>(await targets()).find(t=>t.url.includes('/sidepanel.html?tabId='+tabId)),'Default native panel').catch(async error=>{console.error((await targets()).map(t=>({type:t.type,url:t.url})));console.error(await worker.eval(`chrome.sidePanel.getOptions({tabId:${tabId}})`),await worker.eval(`chrome.action.getTitle({tabId:${tabId}})`));throw error;});
+    sitePage=page;sidePage=await CDP.connect(nativeTarget.webSocketDebuggerUrl);page=sidePage;
+    await page.call('DOM.enable');await page.call('Runtime.enable');
+    await until(()=>control(a=>a.class?.split(' ').includes('settings-icon'),"return this.style.getPropertyValue('--settings-icon').includes('blob:')").catch(()=>false),'Figma settings icon loaded');
+    await control(a=>a.class?.split(' ').includes('settings-button'),'this.click()');
+    assert.equal(await control(a=>a.class?.split(' ').includes('settings-menu'),"return this.querySelector('[data-view]').dataset.view"),'side-panel');
+    assert.equal(await control(a=>a['data-view']==='side-panel',"return this.getAttribute('aria-pressed')"),'true');
+    if(process.env.SETTINGS_SCREENSHOT){
+      await delay(500);
+      const shot=await page.call('Page.captureScreenshot',{format:'png'});
+      writeFileSync(process.env.SETTINGS_SCREENSHOT,Buffer.from(shot.data,'base64'));
+    }
+    console.log('PASS: toolbar opens native Side panel by default, first View option, exact Figma settings icon');return;
+  }
+  await worker.eval(`toggle({id:${tabId}},'popover')`);
   await until(()=>page.eval("[...document.fonts].some(font=>font.family.includes('Design Inspect Inter') && font.status==='loaded')"),'Bundled Inter loaded despite page font CSP');
   assert.equal(await control(a=>a.class==='panel',"const s=getComputedStyle(this);return Math.round(this.getBoundingClientRect().width)===Math.min(parseFloat(s.getPropertyValue('--di-size-panel-min-width')),innerWidth-parseFloat(s.getPropertyValue('--di-size-panel-viewport-clearance')));"),true,'Panel opens at minimum width');
   assert.equal(await control(a=>a.class==='panel',"const s=getComputedStyle(this),clearance=parseFloat(s.getPropertyValue('--di-size-panel-viewport-clearance')),minimum=parseFloat(s.getPropertyValue('--di-size-panel-min-height'));return Math.abs(this.getBoundingClientRect().height-Math.min(innerHeight-clearance,Math.max(minimum,innerHeight*.3)))<1;"),true,'Panel opens at 30 percent viewport height within size limits');
@@ -123,6 +148,72 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
   assert.equal(await control(a=>a.class==='panel','return getComputedStyle(this).lineHeight'),'15.6px','120 percent line height');
   assert.equal(await control(a=>a.class==='panel',"return getComputedStyle(this).fontFamily.includes('Design Inspect Inter')"),true);
   assert.equal(await control(a=>a.class==='panel',"return [...this.querySelectorAll('*')].every(node=>parseFloat(getComputedStyle(node).fontSize)>=11)"),true,'No content below 11px');
+  if(process.env.SIDE_PANEL_TEST) {
+    const site=page;sitePage=site;
+    const crossWorld=await frameContext('cross');
+    const ui=expression=>control(a=>a.class==='panel',expression);
+    await site.eval("document.querySelector('#main').click()");
+    await until(()=>ui("return !!this.querySelector('[data-edit-property=color]')"),'Initial selection');
+    await control(a=>a.class?.split(' ').includes('settings-button'),'this.click()');
+    const viewRect=await control(a=>a['data-view']==='side-panel','const r=this.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};');
+    await site.call('Input.dispatchMouseEvent',{type:'mousePressed',...viewRect,button:'left',clickCount:1});
+    await site.call('Input.dispatchMouseEvent',{type:'mouseReleased',...viewRect,button:'left',clickCount:1});
+    await until(()=>worker.eval(`state(${tabId}).then(s=>s?.view==='side-panel')`),'Native side panel selected').catch(async error=>{console.error(await control(a=>a['data-view']==='side-panel',"return {title:this.title,rect:this.getBoundingClientRect().toJSON(),menuHidden:this.closest('.settings-menu').hidden}"));console.error(await worker.eval(`chrome.sidePanel.getOptions({tabId:${tabId}})`));throw error;});
+    const panelTarget=await until(async()=>(await targets()).find(t=>t.url.includes('/sidepanel.html?tabId='+tabId)),'Native side panel target');
+    const side=await CDP.connect(panelTarget.webSocketDebuggerUrl);sidePage=side;
+    await side.call('DOM.enable');await side.call('Runtime.enable');
+    page=side;
+    await until(()=>ui("return this.querySelector('.selection-header').textContent.includes('button#main')").catch(()=>false),'Side panel receives selected element');
+    assert.equal(await ui("const r=this.getBoundingClientRect();return r.x===0&&r.y===0&&r.width===innerWidth&&r.height===innerHeight"),true,'Panel fills native column');
+    assert.equal(await site.eval("document.querySelector('design-inspect-overlay').dataset.view"),'side-panel');
+    await control(a=>a['data-unit']==='rem','this.click()');
+    await until(()=>worker.eval(`state(${tabId}).then(s=>s.unit==='rem')`),'Units synchronized to page');
+    await control(a=>a['data-theme-choice']==='dark','this.click()');
+    await until(()=>site.eval("document.querySelector('design-inspect-overlay').dataset.theme==='dark'"),'Theme synchronized');
+    await delay(500);
+    await control(a=>a['data-edit-property']==='color','this.click()');
+    await until(()=>control(a=>a.class?.split(' ').includes('review-editor'),'return !this.hidden'),'Side panel editor');
+    await control(a=>a.class?.split(' ').includes('review-editor'),"this.querySelector('input').value='rgb(200, 20, 30)';this.requestSubmit()");
+    await until(()=>control(a=>a.class?.split(' ').includes('review-editor'),'return this.hidden'),'Edit committed');
+    await until(()=>site.eval("getComputedStyle(document.querySelector('#main')).color==='rgb(200, 20, 30)'"),'Side panel edit previews on website');
+    await until(()=>ui("return this.querySelectorAll('.review-card').length===1"),'Shared Fix notes');
+    await control(a=>a.class?.split(' ').includes('review-compare'),'this.click()');
+    await until(()=>site.eval("getComputedStyle(document.querySelector('#main')).color!=='rgb(200, 20, 30)'"),'Show before from side panel');
+    await control(a=>a.class?.split(' ').includes('review-compare'),'this.click()');
+    await until(()=>site.eval("getComputedStyle(document.querySelector('#main')).color==='rgb(200, 20, 30)'"),'Show after from side panel');
+    await site.eval("document.querySelector('#inside').click()",crossWorld);
+    await until(()=>ui("return this.querySelector('.selection-header').textContent.includes('button#inside')"),'Cross-origin frame selection in side panel');
+    await control(a=>a['data-edit-property']==='padding-top','this.click()');
+    await until(()=>control(a=>a.class?.split(' ').includes('review-editor'),'return !this.hidden'),'Iframe value editor');
+    await control(a=>a.class?.split(' ').includes('review-editor'),"this.querySelector('input').value='42px';this.requestSubmit()");
+    await until(()=>control(a=>a.class?.split(' ').includes('review-editor'),'return this.hidden'),'Iframe edit committed');
+    await until(()=>site.eval("getComputedStyle(document.querySelector('#inside')).paddingTop==='42px'",crossWorld),'Iframe edit from side panel');
+    await site.eval("document.querySelector('#main').click()");
+    await until(()=>ui("return this.querySelector('.selection-header').textContent.includes('button#main')"),'Return to main frame selection');
+    await control(a=>a['data-mode']==='use','this.click()');
+    await until(()=>worker.eval(`state(${tabId}).then(s=>s.mode==='use')`),'Use mode synchronized');
+    await control(a=>a['data-mode']==='inspect','this.click()');
+    await until(()=>worker.eval(`state(${tabId}).then(s=>s.mode==='inspect')`),'Inspect mode synchronized');
+    if(process.env.SIDE_PANEL_SCREENSHOT)writeFileSync(process.env.SIDE_PANEL_SCREENSHOT,Buffer.from((await side.call('Page.captureScreenshot',{format:'png'})).data,'base64'));
+    assert.equal(await site.eval("getComputedStyle(document.querySelector('#main')).color"),'rgb(200, 20, 30)','Live preview before switching back');
+    await control(a=>a['data-view']==='popover',"this.click()");
+    page=site;
+    await until(()=>worker.eval(`state(${tabId}).then(s=>s?.view==='popover')`),'Return to popover');
+    assert.equal(await ui("return this.querySelector('.selection-header').textContent.includes('button#main')"),true,'Selection preserved');
+    assert.equal(await site.eval("getComputedStyle(document.querySelector('#main')).color"),'rgb(200, 20, 30)','Live edit preserved');
+    assert.equal((await worker.eval(`reviewStore.run(${tabId},'get')`)).document.records.length,2,'Recording preserved');
+    side.close();
+    await control(a=>a.class?.split(' ').includes('settings-button'),'this.click()');
+    const reopen=await control(a=>a['data-view']==='side-panel','const r=this.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};');
+    await site.call('Input.dispatchMouseEvent',{type:'mousePressed',...reopen,button:'left',clickCount:1});
+    await site.call('Input.dispatchMouseEvent',{type:'mouseReleased',...reopen,button:'left',clickCount:1});
+    await until(()=>worker.eval(`state(${tabId}).then(s=>s?.view==='side-panel')`),'Reopen side panel');
+    if(await worker.eval('Boolean(chrome.sidePanel.close)')){
+      await worker.eval(`chrome.sidePanel.close({tabId:${tabId}})`);
+      await until(()=>worker.eval(`state(${tabId}).then(s=>s?.view==='popover')`),'Native close restores popover');
+    }
+    console.log('PASS: native side panel, full-height layout, selection, unit/theme/mode sync, live property editing, Fix notes and return to popover');return;
+  }
   if(process.env.NOTES_TEST) {
     const review=()=>worker.eval(`reviewStore.run(${tabId},'get')`);
     const copyText=async()=>{const result=await worker.eval(`chrome.scripting.executeScript({target:{tabId:${tabId}},func:()=>globalThis.__notesCopied})`);return result[0].result;};
@@ -162,8 +253,8 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
     assert.match(await ui("return this.querySelector('.review-note-time time').textContent"),/^\d{2}:\d{2}:\d{2}$/);
     for(const theme of ['light','dark']){
       await ui(`this.querySelector('[data-theme-choice=${theme}]').click()`);
-      assert(await ui("const ref=getComputedStyle(this.querySelector('.settings-button'));return [...this.querySelectorAll('.header-button')].every(b=>{const s=getComputedStyle(b);return s.backgroundColor===ref.backgroundColor&&s.color===ref.color})"),'Delete, Copy all and Start new reuse header colors in '+theme);
-      assert(await ui("const buttons=[this.querySelector('.settings-button'),...this.querySelectorAll('.header-button')];for(const b of buttons)b.dataset.pointerPressed='true';const ref=getComputedStyle(buttons[0]),expected=ref.backgroundColor;const same=buttons.every(b=>getComputedStyle(b).backgroundColor===expected);for(const b of buttons)delete b.dataset.pointerPressed;return same"),'Secondary buttons reuse header pressed state in '+theme);
+      assert(await ui("const ref=getComputedStyle(this.querySelector('.eyedropper-button'));return [...this.querySelectorAll('.header-button')].every(b=>{const s=getComputedStyle(b);return s.backgroundColor===ref.backgroundColor&&s.color===ref.color})"),'Delete, Copy all and Start new reuse header colors in '+theme);
+      assert(await ui("const buttons=[this.querySelector('.eyedropper-button'),...this.querySelectorAll('.header-button')];for(const b of buttons)b.dataset.pointerPressed='true';const ref=getComputedStyle(buttons[0]),expected=ref.backgroundColor;const same=buttons.every(b=>getComputedStyle(b).backgroundColor===expected);for(const b of buttons)delete b.dataset.pointerPressed;return same"),'Secondary buttons reuse header pressed state in '+theme);
     }
     const changedAt=state.document.updatedAt,expected=(await worker.eval(`reviewStore.run(${tabId},'export',{id:${JSON.stringify(first)}})`)).markdown;
     await control(a=>a.class?.split(' ').includes('review-copy'),'this.click()');
@@ -203,7 +294,7 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
       await worker.eval(`reviewStore.run(${tabId},'new')`);
       await worker.eval(`reviewStore.run(${tabId},'change',${JSON.stringify({kind:'comment',context:record.context,elementId:record.elementId,identity:record.identity,comment:'Overflow note '+i})})`);
     }
-    await worker.eval(`toggle({id:${tabId}})`);await worker.eval(`toggle({id:${tabId}})`);
+    await worker.eval(`toggle({id:${tabId}},'popover')`);await worker.eval(`toggle({id:${tabId}},'popover')`);
     await ui("this.style.height='1271px';this.style.width='375px'");
     await until(()=>ui("return this.querySelectorAll('.review-card').length>=8"),'Overflow note list');
     await until(()=>ui("return [...this.querySelectorAll('.review-note-asset img')].every(img=>img.complete&&img.naturalWidth>0)"),'Overflow icons loaded');
@@ -218,7 +309,15 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
     await until(()=>ui("return this.querySelector('.reviews').getBoundingClientRect().height<=this.getBoundingClientRect().height*.3+1"),'Height cap follows panel resize');
     console.log('PASS: Figma note assets, empty state, bottom placement, 30% cap, fixed header, copy/tooltip, copy all, Start new, complete, delete, automatic recording, overflow');return;
   }
-  if(process.env.SPACING_EDIT_TEST){
+  if(process.env.SPACING_EDIT_TEST||process.env.SIDE_SPACING_TEST){
+    if(process.env.SIDE_SPACING_TEST){
+      await control(a=>a.class?.split(' ').includes('settings-button'),'this.click()');
+      const point=await control(a=>a['data-view']==='side-panel','const r=this.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};');
+      await page.call('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1});
+      await page.call('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'left',clickCount:1});
+      await until(()=>worker.eval(`state(${tabId}).then(s=>s.view==='side-panel')`),'Side panel opened for in-page spacing edits');
+      await delay(500);
+    }
     await page.eval(`{const el=document.createElement('div');el.id='spacing-edit-target';el.style.cssText='position:fixed;left:20px;top:20px;width:280px;height:180px;box-sizing:border-box;padding:20px;margin:12px;display:flex;gap:24px';for(let i=0;i<2;i++){const c=document.createElement('span');c.style.cssText='flex:none;width:60px;height:60px';el.append(c);}document.body.append(el);el.click();}`);
     const state=()=>worker.eval(`reviewStore.run(${tabId},'get')`);
     const cases=[['padding-left','paddingLeft','22px'],['margin-left','marginLeft','18px'],['column-gap','columnGap','30px'],['row-gap','rowGap','32px']];
@@ -234,6 +333,7 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
       await until(()=>control(a=>a.class?.split(' ').includes('review-editor'),`return !this.hidden&&this.querySelector('input')?.getAttribute('aria-label')===${JSON.stringify('CSS value for '+property)}`),'Badge opens correct editor: '+property);
       assert(await control(a=>a.class?.split(' ').includes('review-editor'),`const r=this.getBoundingClientRect();return Math.abs(r.left-Math.max(8,Math.min(${badge.x},innerWidth-r.width-8)))<1&&Math.abs(r.top-(${badge.y}+4))<1`),'Editor anchors to numeric badge click');
       await control(a=>a.class?.split(' ').includes('review-editor'),`this.querySelector('input').value=${JSON.stringify(value)};this.requestSubmit()`);
+      await until(()=>control(a=>a.class?.split(' ').includes('review-editor'),'return this.hidden'),'Spacing edit committed');
       await until(async()=>await page.eval(`getComputedStyle(document.querySelector('#spacing-edit-target')).${computed}`)===value,'Badge edit preview');
       assert((await state()).document.records.some(r=>r.parameters[property]?.target.expression===value),'Badge edit is recorded');
       assert(await control(a=>a.class==='panel',"return this.querySelector('.name').textContent.includes('spacing-edit-target')"),'Badge click preserves selected element');
@@ -252,7 +352,7 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
         const {nodeId}=await page.call('DOM.querySelector',{nodeId:h.shadowRoots[0].nodeId,selector:'[data-spacing-edit=padding-top][role=button]'});if(!nodeId)return null;
         const {object}=await page.call('DOM.resolveNode',{nodeId});return (await page.call('Runtime.callFunctionOn',{objectId:object.objectId,functionDeclaration:'function(){const r=this.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}}',returnByValue:true})).result.value;
       };
-      const badge=await until(frameBadge,'Frame spacing number');
+      const badge=await until(()=>frameBadge().catch(error=>{if(error.message.includes('No node with given id'))return null;throw error;}),'Frame spacing number');
       const click={x:badge.x+offset.x,y:badge.y+offset.y};
       await page.call('Input.dispatchMouseEvent',{type:'mouseMoved',...click});
       await page.call('Input.dispatchMouseEvent',{type:'mousePressed',...click,button:'left',clickCount:1});
@@ -491,13 +591,13 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
     await until(()=>control(a=>a.class?.split(' ').includes('review-editor'),"return !!this.querySelector('[role=alert]').textContent"),'Stale frame edit is rejected');
     assert.equal(JSON.stringify((await review()).document.records),prior,'Stale edit does not alter saved records');
     cross=await frameContext('cross');
-    await worker.eval(`toggle({id:${tabId}})`);
+    await worker.eval(`toggle({id:${tabId}},'popover')`);
     assert.equal(await page.eval("getComputedStyle(document.querySelector('#review-target')).paddingTop"),'16px');
-    await worker.eval(`toggle({id:${tabId}})`);
+    await worker.eval(`toggle({id:${tabId}},'popover')`);
     assert.equal((await review()).document.id,documentId);assert.equal(await page.eval("getComputedStyle(document.querySelector('#inside')).paddingTop",cross),'30px');
     await page.call('Page.reload');
     await until(()=>page.eval("!!document.querySelector('#main') && !document.querySelector('design-inspect-overlay')"),'Reload clears preview');
-    await worker.eval(`toggle({id:${tabId}})`);assert.equal((await review()).document.id,documentId);
+    await worker.eval(`toggle({id:${tabId}},'popover')`);assert.equal((await review()).document.id,documentId);
     await until(()=>control(a=>a.class==='review-card',"return this.dataset.status==='recording'"),'Saved document card');
     await control(a=>a.class?.includes('review-complete'),'this.click()');
     await until(async()=>(await review()).completed.some(d=>d.id===documentId),'Stop completes document');
@@ -673,7 +773,7 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
     assert.equal(await control(a=>'data-eyedropper' in a,"return this.getAttribute('aria-pressed')"),'false','Use cannot activate pipette');
     await mode('inspect');assert.equal(await control(a=>'data-eyedropper' in a,"return this.getAttribute('aria-pressed')"),'false','Inspect starts with pipette off');
     if(process.env.SCREENSHOT_PATH){await control(a=>'data-eyedropper' in a,'this.click()');await page.call('Input.dispatchMouseEvent',{type:'mouseMoved',...point});await until(async()=>(await control(a=>a.class==='eyedropper-name','return this.textContent'))==='frame-ink','Screenshot popover content');await worker.eval('for(const item of pixelCache.values())item.time=Date.now()+10000');await until(async()=>await control(a=>a.class==='eyedropper-popover','return !this.hidden'),'Visible popover');const screenshot=await page.call('Page.captureScreenshot');writeFileSync(process.env.SCREENSHOT_PATH,Buffer.from(screenshot.data,'base64'));}
-    await worker.eval(`toggle({id:${tabId}})`);await until(()=>page.eval("!document.querySelector('design-inspect-overlay')"),'Pipette cleanup');
+    await worker.eval(`toggle({id:${tabId}},'popover')`);await until(()=>page.eval("!document.querySelector('design-inspect-overlay')"),'Pipette cleanup');
     console.log('PASS: actual screenshot pixels, CSS variables, gradients, cross-origin iframe coordinates, I/Escape, Inspect-only, selection preserved, cleanup');return;
   }
   const same=await frameContext('same'), cross=await frameContext('cross');
@@ -841,13 +941,13 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
   await until(async()=>(await panelText()).includes('frame-space'),'dynamic frame selection');
   await page.eval("document.querySelector('#dynamic').remove()");
   await until(async()=>(await panelText()).includes('Click an element'),'removed frame clears remote selection');
-  await worker.eval(`toggle({id:${tabId}})`);
+  await worker.eval(`toggle({id:${tabId}},'popover')`);
   await until(()=>page.eval("!document.querySelector('design-inspect-overlay')"),'Main-page cleanup');
   await until(()=>page.eval("!document.querySelector('design-inspect-overlay')",same),'Same-origin frame cleanup');
   await until(()=>page.eval("!document.querySelector('design-inspect-overlay')",cross),'Cross-origin frame cleanup after pending attachment');
   console.log('PASS: thin midpoint measurements, persistent separated orange badges, dashed guides, zero suppression, same/cross-origin frames, shared panel, permissions, variables/rem, shortcuts, mode sync, dropdown focus, dynamic frames, cleanup');
 })().catch(error=>{console.error(error);if(page?.errors.length)console.error(page.errors.join('\n'));process.exitCode=1;}).finally(async()=>{
-  page?.close(); worker?.close();
+  page?.close();sidePage?.close();sitePage?.close(); worker?.close();
   if(chrome && chrome.exitCode===null) {chrome.kill('SIGTERM'); await Promise.race([new Promise(r=>chrome.once('exit',r)),delay(2000)]); if(chrome.exitCode===null) chrome.kill('SIGKILL');}
   for(const socket of sockets) socket.destroy(); main.close(); other.close();
   rmSync(sandbox,{recursive:true,force:true});

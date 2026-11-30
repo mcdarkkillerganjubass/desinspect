@@ -3,8 +3,10 @@
   const key = "__designInspectController";
   const runtime = globalThis.chrome?.runtime;
   const connected = Boolean(runtime?.id);
+  const isSidePanel = location.protocol === 'chrome-extension:' && location.pathname === '/sidepanel.html';
+  const panelTabId = isSidePanel ? Number(new URLSearchParams(location.search).get('tabId')) : null;
   const isTop = window === window.top;
-  const bridge = (type, data = {}) => connected ? runtime.sendMessage({channel:"design-inspect", type, ...data}).catch(error => {console.debug("Design Inspect:", error.message);return null;}) : Promise.resolve(null);
+  const bridge = (type, data = {}) => connected ? runtime.sendMessage({channel:"design-inspect", type, ...(isSidePanel?{tabId:panelTabId}:{}), ...data}).catch(error => {console.debug("Design Inspect:", error.message);return null;}) : Promise.resolve(null);
   if (globalThis[key]) {
     return;
   }
@@ -152,34 +154,29 @@
       .inspect-toggle[aria-pressed=true] { background:var(--di-color-action); color:var(--di-color-text-on-accent); }
       .inspect-label { display:block; width:var(--di-size-brand-label-width); height:var(--di-size-line-heading); flex:none; }
       .inspect-state { display:flex; align-items:center; width:var(--di-size-icon); height:var(--di-size-icon); flex:none; }
-      .eyedropper-button,.close { display:flex; align-items:center; justify-content:center; width:var(--di-size-control); height:var(--di-size-control); padding:var(--di-space-related); border:0; border-radius:var(--di-radius-control-round); background:var(--di-color-surface-control); color:var(--di-color-text-primary); }
+      .eyedropper-button,.settings-button,.close { display:flex; align-items:center; justify-content:center; width:var(--di-size-control); height:var(--di-size-control); padding:var(--di-space-related); border:0; border-radius:var(--di-radius-control-round); background:var(--di-color-surface-control); color:var(--di-color-text-primary); }
       .close { padding:var(--di-space-label-offset); border:var(--di-border-hairline-width) solid var(--di-color-border-default); background:transparent; color:var(--di-color-text-secondary); }
-      .eyedropper-button[aria-pressed=true] { background:var(--di-color-action); color:var(--di-color-text-on-accent); }
-      .eyedropper-button:disabled { opacity:var(--di-opacity-disabled); cursor:default; }
-      .settings-button { display:flex; align-items:center; gap:var(--di-space-related); width:auto; height:var(--di-size-control); padding:var(--di-space-inline-tight) var(--di-space-related); border:0; border-radius:var(--di-radius-control-round); background:var(--di-color-surface-control); color:var(--di-color-text-primary); }
-      .settings-button>span { display:flex; align-items:center; flex:none; }
-      .units-icon,.theme-icon,.settings-chevron { width:var(--di-size-icon); height:var(--di-size-icon); }
-      .unit-label { width:auto; height:var(--di-size-line-heading); }
-      .settings-divider { width:var(--di-space-control-horizontal); height:var(--di-size-line-heading); color:var(--di-color-text-secondary); }
-      .settings-chevron { color:var(--di-color-text-secondary); }
-      .settings-button[aria-expanded=true] .settings-chevron { transform:rotate(180deg); }
+      .eyedropper-button[aria-pressed=true],.settings-button[aria-expanded=true] { background:var(--di-color-action); color:var(--di-color-text-on-accent); }
+      .eyedropper-button:disabled,.settings-button:disabled { opacity:var(--di-opacity-disabled); cursor:default; }
+      .settings-icon { display:block; width:var(--di-size-icon); height:var(--di-size-icon); background:currentColor; mask:var(--settings-icon) center/contain no-repeat; -webkit-mask:var(--settings-icon) center/contain no-repeat; }
       .header-button.header-button { background:var(--di-color-surface-control); color:var(--di-color-text-primary); }
       header button:hover,.header-button.header-button:hover { background:var(--di-color-surface-control-hover); }
-      .inspect-toggle[aria-pressed=true]:hover,.eyedropper-button[aria-pressed=true]:hover { background:var(--di-color-action-hover); color:var(--di-color-text-on-accent); }
-      header button:active,header button[data-pointer-pressed],.header-button.header-button:active,.header-button.header-button[data-pointer-pressed],.settings-button[aria-expanded=true] { background:var(--di-color-surface-control-pressed); }
-      .inspect-toggle[aria-pressed=true]:active,.inspect-toggle[aria-pressed=true][data-pointer-pressed],.eyedropper-button[aria-pressed=true]:active,.eyedropper-button[aria-pressed=true][data-pointer-pressed] { background:var(--di-color-action-pressed); color:var(--di-color-text-on-accent); }
+      .inspect-toggle[aria-pressed=true]:hover,.eyedropper-button[aria-pressed=true]:hover,.settings-button[aria-expanded=true]:hover { background:var(--di-color-action-hover); color:var(--di-color-text-on-accent); }
+      header button:active,header button[data-pointer-pressed],.header-button.header-button:active,.header-button.header-button[data-pointer-pressed] { background:var(--di-color-surface-control-pressed); }
+      .inspect-toggle[aria-pressed=true]:active,.inspect-toggle[aria-pressed=true][data-pointer-pressed],.eyedropper-button[aria-pressed=true]:active,.eyedropper-button[aria-pressed=true][data-pointer-pressed],.settings-button[aria-expanded=true]:active,.settings-button[aria-expanded=true][data-pointer-pressed] { background:var(--di-color-action-pressed); color:var(--di-color-text-on-accent); }
       header button:focus,.header-button.header-button:focus { outline:none; }
       header button:focus-visible,.header-button.header-button:focus-visible,.settings-options button:focus-visible { outline:var(--di-border-hairline-width) solid var(--di-color-action); outline-offset:var(--di-space-inline-tight); }
       .dropdown-surface { pointer-events:auto; border:var(--di-border-hairline-width) solid var(--di-color-border-subtle); border-radius:var(--di-radius-popover); background:var(--di-color-surface-popover); color:var(--di-color-text-primary); box-shadow:var(--di-shadow-floating); }
-      .settings-menu { position:absolute; z-index:var(--di-layer-popover); top:var(--di-size-settings-offset-top); right:var(--di-size-settings-offset-right); display:flex; flex-direction:column; gap:var(--di-space-section); width:var(--di-size-settings-width); height:var(--di-size-settings-height); padding:var(--di-space-control-horizontal) var(--di-space-group) var(--di-space-group); }
+      .settings-menu { position:fixed; z-index:var(--di-layer-popover); top:var(--di-size-settings-offset-top); right:var(--di-size-settings-offset-right); display:flex; flex-direction:column; gap:var(--di-space-section); width:var(--di-size-settings-width); height:auto; padding:var(--di-space-control-horizontal) var(--di-space-group) var(--di-space-group); }
       .settings-section { display:grid; grid-template-rows:var(--di-size-line-heading) var(--di-size-control); gap:var(--di-space-related); width:var(--di-size-settings-content-width); height:var(--di-size-settings-section-height); flex:none; margin:0; padding:0; }
       .settings-label { display:block; width:var(--di-size-settings-content-width); height:var(--di-size-line-heading); margin:0; padding:0; }
+      .settings-label[aria-label="View"] { font:var(--di-font-heading); }
       .settings-options { display:flex; gap:var(--di-space-pixel-alignment); width:var(--di-size-settings-content-width); height:var(--di-size-control); }
       .settings-options button { appearance:none; display:flex; align-items:flex-start; justify-content:center; flex:1 1 0; min-width:0; height:var(--di-size-control); margin:0; padding:0 var(--di-space-control-horizontal) var(--di-space-related); border:0; border-radius:0; background:transparent; color:var(--di-color-text-primary); box-shadow:inset 0 0 0 var(--di-space-pixel-alignment) var(--di-color-border-default); cursor:pointer; }
+      .settings-options button[data-view] { align-items:center; padding:0 var(--di-space-related); font:var(--di-font-heading); }
       .settings-options button:first-child { border-radius:var(--di-radius-control) 0 0 var(--di-radius-control); }
       .settings-options button:last-child { border-radius:0 var(--di-radius-control) var(--di-radius-control) 0; }
-      .settings-options button[aria-pressed=true] { flex-grow:0; flex-basis:var(--di-size-settings-option-selected-width); background:var(--di-color-action); color:var(--di-color-text-on-accent); box-shadow:none; }
-      .settings-section:last-child .settings-options button[aria-pressed=true] { flex-basis:var(--di-size-theme-option-selected-width); }
+      .settings-options button[aria-pressed=true] { background:var(--di-color-action); color:var(--di-color-text-on-accent); box-shadow:none; }
       .settings-options button:hover { background:var(--di-color-surface-control-hover); }
       .settings-options button:active { background:var(--di-color-surface-control-pressed); }
       .settings-options button[aria-pressed=true]:hover { background:var(--di-color-action-hover); }
@@ -187,7 +184,7 @@
       .settings-options button:focus { outline:none; }
       .settings-options button:focus-visible { outline:var(--di-border-hairline-width) solid var(--di-color-action); outline-offset:var(--di-space-inline-tight); }
       header .figma-icon,.settings-menu .figma-icon { max-width:none; max-height:none; margin:0; padding:0; border:0; }
-      .inspect-state .figma-icon,.units-icon .figma-icon,.theme-icon .figma-icon,.settings-chevron .figma-icon,.eyedropper-button .figma-icon,.close .figma-icon { width:var(--di-size-icon); height:var(--di-size-icon); }
+      .inspect-state .figma-icon,.eyedropper-button .figma-icon,.close .figma-icon { width:var(--di-size-icon); height:var(--di-size-icon); }
 
       .box-model { display:flex; flex-direction:column; gap:var(--di-space-related); margin:var(--di-space-related) 0; padding:var(--di-space-section); background:var(--di-color-surface-popover); border-radius:var(--di-radius-box-layer); }
       .corner-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--di-space-group); height:var(--di-font-size-caption); margin:0; }
@@ -284,20 +281,31 @@
       .panel:has(.frame-access:not([hidden])) .element-details,.panel:has(.frame-access:not([hidden])) .element-tree,.panel:has(.frame-access:not([hidden])) .all-properties:not([hidden]),.panel:has(.frame-access:not([hidden])) .content>:first-child { border-top-left-radius:var(--di-radius-section); border-top-right-radius:var(--di-radius-section); }
       .selection-header:empty { display:none; }
       .content>.content-message { display:flex; align-items:center; justify-content:center; margin:0; padding:var(--di-space-section); background:var(--di-color-surface-section); color:var(--di-color-text-secondary); border-radius:var(--di-radius-section-outer); font:var(--di-font-body); text-align:center; }
-      .settings-section:last-child .settings-options button[data-theme-choice] { align-items:center; gap:var(--di-space-related); padding:0 var(--di-space-related); flex:1 1 0; }
+      .settings-section[aria-label="Theme"] .settings-options button[data-theme-choice] { align-items:center; gap:var(--di-space-related); padding:0 var(--di-space-related); flex:1 1 0; }
       .settings-options button[data-theme-choice]>.figma-icon { flex:none; }
     </style>
     <div class="eyedropper-popover" role="tooltip" hidden><span class="eyedropper-swatch"></span><span class="eyedropper-name"></span><span class="eyedropper-value"></span></div>
     <div class="box-tooltip" id="box-variable-tooltip" role="tooltip" hidden></div><div class="box-tooltip" id="parameter-name-tooltip" role="tooltip" hidden></div>
     <svg class="measurements" aria-hidden="true"></svg>
     <section class="panel" aria-label="Design Inspect">
-      <header><div class="brand"><span class="brand-label" aria-label="/des"></span><button class="inspect-toggle" data-mode="use" aria-label="Stop inspecting" aria-pressed="true"><span class="inspect-label" aria-hidden="true"></span><span class="inspect-state"></span></button></div><div class="tool-modes"><button class="eyedropper-button icon-button" data-eyedropper aria-label="Eyedropper" title="Eyedropper — I" aria-pressed="false"></button><button class="settings-button" aria-label="Units and theme" aria-expanded="false" aria-controls="inspector-settings"><span class="units-icon"></span><span class="unit-label">Auto</span><span class="settings-divider" aria-hidden="true"></span><span class="theme-icon"></span><span class="settings-chevron" aria-hidden="true"></span></button><button class="close icon-button" aria-label="Close inspector"></button></div></header>
-      <div class="settings-menu dropdown-surface" id="inspector-settings" role="dialog" aria-label="Units and theme" hidden><div class="settings-section" role="group" aria-label="Units"><div class="settings-label">Units</div><div class="settings-options"><button data-unit="auto" aria-pressed="true">Auto</button><button data-unit="px" aria-pressed="false">px</button><button data-unit="rem" aria-pressed="false">rem</button><button data-unit="em" aria-pressed="false">em</button></div></div><div class="settings-section" role="group" aria-label="Theme"><div class="settings-label">Theme</div><div class="settings-options"><button data-theme-choice="system" aria-pressed="true">System</button><button data-theme-choice="light" aria-pressed="false">Light</button><button data-theme-choice="dark" aria-pressed="false">Dark</button></div></div></div>
+      <header><div class="brand"><span class="brand-label" aria-label="/des"></span><button class="inspect-toggle" data-mode="use" aria-label="Stop inspecting" aria-pressed="true"><span class="inspect-label" aria-hidden="true"></span><span class="inspect-state"></span></button></div><div class="tool-modes"><button class="eyedropper-button icon-button" data-eyedropper aria-label="Eyedropper" title="Eyedropper — I" aria-pressed="false"></button><button class="settings-button icon-button" aria-label="Settings" title="Settings" aria-expanded="false" aria-controls="inspector-settings"><span class="settings-icon" aria-hidden="true"></span></button><button class="close icon-button" aria-label="Close inspector"></button></div></header>
+      <div class="settings-menu dropdown-surface" id="inspector-settings" role="dialog" aria-label="Units, theme and view" hidden><div class="settings-section" role="group" aria-label="Units"><div class="settings-label">Units</div><div class="settings-options"><button data-unit="auto" aria-pressed="true">Auto</button><button data-unit="px" aria-pressed="false">px</button><button data-unit="rem" aria-pressed="false">rem</button><button data-unit="em" aria-pressed="false">em</button></div></div><div class="settings-section" role="group" aria-label="Theme"><div class="settings-label">Theme</div><div class="settings-options"><button data-theme-choice="system" aria-pressed="true">System</button><button data-theme-choice="light" aria-pressed="false">Light</button><button data-theme-choice="dark" aria-pressed="false">Dark</button></div></div><div class="settings-section" role="group" aria-label="View"><div class="settings-label" aria-label="View">View</div><div class="settings-options"><button data-view="side-panel" aria-pressed="true">Side panel</button><button data-view="popover" aria-pressed="false">Popover</button></div></div></div>
       <button class="frame-access" hidden>Iframe appeared. Allow inspect</button>
       <div class="selection-header"></div>
       <button class="all-properties" aria-pressed="false" hidden>Show all properties</button>
       <div class="content" aria-live="polite"></div>
     </section><div class="resize-handle" data-edge="top" role="separator" aria-orientation="horizontal" aria-label="Resize inspector from top" tabindex="0"></div><div class="resize-handle" data-edge="bottom" role="separator" aria-orientation="horizontal" aria-label="Resize inspector from bottom" tabindex="0"></div><div class="resize-handle" data-edge="left" role="separator" aria-orientation="vertical" aria-label="Resize inspector from left" tabindex="0"></div><div class="resize-handle" data-edge="right" role="separator" aria-orientation="vertical" aria-label="Resize inspector from right" tabindex="0"></div><div class="copy-feedback" role="status" aria-live="polite" hidden></div><div class="size-tooltip" id="css-size-help" role="tooltip" hidden>CSS size</div>`;
+  let view='side-panel',lastPanelState='',panelState=null;
+  if(isSidePanel){
+    host.dataset.sidePanel='true';
+    const style=document.createElement('style');
+    style.textContent=`:host([data-side-panel]) .panel {inset:0!important;width:100%!important;height:100%!important;min-width:0;max-width:none;min-height:0;max-height:none;border:0;border-radius:0;box-shadow:none} :host([data-side-panel]) header {cursor:default} :host([data-side-panel]) .resize-handle {display:none!important}`;
+    root.append(style);
+  }else{
+    const style=document.createElement('style');
+    style.textContent=`:host([data-view="side-panel"]) .panel,:host([data-view="side-panel"]) .resize-handle {display:none!important}`;
+    root.append(style);
+  }
   document.documentElement.append(host);
   const panel = root.querySelector(".panel");
   if (!isTop) {panel.remove();for(const handle of root.querySelectorAll('.resize-handle'))handle.remove();}
@@ -309,28 +317,35 @@
   const frameObserver = new MutationObserver(records => {
     if (records.some(record => [...record.addedNodes, ...record.removedNodes].some(node => node instanceof Element && (node.matches("iframe, frame") || node.querySelector("iframe, frame"))))) bridge("frames-changed");
   });
-  if (connected) frameObserver.observe(document.documentElement, {childList:true, subtree:true});
+  if (connected && !isSidePanel) frameObserver.observe(document.documentElement, {childList:true, subtree:true});
   let eyedropper=false, probe=null, pixelPending=false, pixelTime=0, probeSerial=0, captureMasked=false;
   const colorCanvas=document.createElement("canvas"), colorContext=colorCanvas.getContext("2d",{willReadFrequently:true});colorCanvas.width=colorCanvas.height=1;
   const pipette=root.querySelector(".eyedropper-popover");if(!isTop)pipette.remove();
   let mode = "inspect", selected = [], hovered = null, spacingHover=null, spacingAnchor=null, pointerPosition=null, spacingTargets=[], holdSpacingBadges=false, pinnedHover=false, alt = false, frame, lastDetails = "";
   let showAllProperties=false;
   let unit = "auto", sources, sourceTime = 0, updateDiagramRadii=()=>{};
-  let localFrameId = isTop ? 0 : null, activeFrameId = 0, remote = null, localSnapshot = null, sentSnapshot = "";
+  let localFrameId = isSidePanel ? -1 : isTop ? 0 : null, activeFrameId = 0, remote = null, localSnapshot = null, sentSnapshot = "";
   const revealed=new Set(),chainsRevealed=new Set(); let descriptionId=0;
   let treeOpen=false;const panelFonts=[];
   const nodeIds=new WeakMap();let nextNodeId=0,treeTargets=new Map();
   const newReviewInstance=()=>globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random()}`;
   let reviewInstance=newReviewInstance(),reviewUrl=location.href,topReviewContext={url:location.href,width:innerWidth,height:innerHeight};
-  const overrides=globalThis.designInspectOverrides?.create(document);
+  const overrides=isSidePanel?null:globalThis.designInspectOverrides?.create(document);
   let reviewUI=null,reviewAfter=true,lastReviewContext='';
+  let viewPreviewContext=null,viewTransitionTimer;
+  function preserveViewPreview(){
+    // Native column animation changes the viewport; carry previews through this transition only.
+    viewPreviewContext ||= lastReviewContext;
+    clearTimeout(viewTransitionTimer);
+    viewTransitionTimer=setTimeout(()=>{viewPreviewContext=null;},500);
+  }
   function reviewContext(){return {instance:reviewInstance,url:topReviewContext.url,width:topReviewContext.width,height:topReviewContext.height,...(!isTop?{frameUrl:location.href,frameWidth:innerWidth,frameHeight:innerHeight}:{})};}
   function ensureReviewContext(){
     if(!overrides)return;
     if(reviewUrl!==location.href){overrides.clear();reviewUrl=location.href;reviewInstance=newReviewInstance();}
     if(isTop)topReviewContext={url:location.href,width:innerWidth,height:innerHeight};
     const next=globalThis.designInspectReview.contextKey(reviewContext());
-    if(next!==lastReviewContext){lastReviewContext=next;overrides.setContext(next);if(isTop&&connected)bridge('settings');}
+    if(next!==lastReviewContext){lastReviewContext=next;overrides.setContext(next,viewPreviewContext);if(isTop&&connected)bridge('settings');}
   }
   async function compareReview(after){
     reviewAfter=after;overrides?.compare(after);reviewUI?.view(after);lastDetails='';
@@ -383,15 +398,12 @@
   const {format, sourceReader, tokenLabel, displayValue, groupTypography} = globalThis.designInspectCSS;
   const {hints:layoutHints,override:overrideIcon,arrangeLayout} = globalThis.designInspectIcons;
   const {splitValue,resolveRadii,insetRadii,radiusCSS,capRadii,sideExpression}=globalThis.designInspectBox;
-  const themeButton=root.querySelector('.theme-icon');
   let theme='system';
   const themes={system:'System',light:'Light',dark:'Dark'};
   function setTheme(value,save=false){
-    if(!themeButton)return;
     theme=Object.hasOwn(themes,value)?value:'system';host.dataset.theme=theme;
-    themeButton.replaceChildren(figmaIcon(theme));themeButton.title=`Theme: ${themes[theme]}`;
-    themeButton.setAttribute('aria-hidden','true');syncSettings();
-    if(save)globalThis.chrome?.storage?.local?.set({designInspectTheme:theme});
+    syncSettings();
+    if(save){globalThis.chrome?.storage?.local?.set({designInspectTheme:theme});if(isSidePanel)bridge('panel-settings',{settings:{theme}});}
   }
   setTheme('system');
   globalThis.chrome?.storage?.local?.get('designInspectTheme',result=>setTheme(result?.designInspectTheme||'system'));
@@ -402,11 +414,11 @@
     return icon;
   }
   function syncSettings(){
-    const label=root.querySelector('.unit-label');if(label){label.replaceChildren(figmaIcon(unit));label.setAttribute('aria-label',unit==='auto'?'Auto':unit);}
+    for(const b of root.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String(b.dataset.view===view));
     for(const b of root.querySelectorAll('[data-unit]'))b.setAttribute('aria-pressed',String(b.dataset.unit===unit));
     for(const b of root.querySelectorAll('[data-theme-choice]'))b.setAttribute('aria-pressed',String(b.dataset.themeChoice===theme));
   }
-  function toggleSettings(open,focus=false){const menu=panel.querySelector('.settings-menu'),button=panel.querySelector('.settings-button');if(!menu||!button)return;menu.hidden=!open;button.setAttribute('aria-expanded',String(open));if(focus)(open?menu.querySelector('button'):button).focus();}
+  function toggleSettings(open,focus=false){const menu=panel.querySelector('.settings-menu'),button=panel.querySelector('.settings-button');if(!menu||!button)return;menu.hidden=!open;button.setAttribute('aria-expanded',String(open));if(open){const bounds=button.getBoundingClientRect();menu.style.right='auto';menu.style.left=Math.max(8,Math.min(bounds.right-menu.offsetWidth,innerWidth-menu.offsetWidth-8))+'px';menu.style.top=Math.max(8,Math.min(bounds.bottom+4,innerHeight-menu.offsetHeight-8))+'px';}if(focus)(open?menu.querySelector('button'):button).focus();}
   function syncInspectButton(){const b=root.querySelector('.inspect-toggle');if(!b)return;b.dataset.mode=mode==='inspect'?'use':'inspect';b.setAttribute('aria-pressed',String(mode==='inspect'));b.setAttribute('aria-label',mode==='inspect'?'Stop inspecting':'Start inspecting');b.title=b.getAttribute('aria-label');b.querySelector('.inspect-state').replaceChildren(figmaIcon(mode==='inspect'?'stop':'play'));}
   function context(el) {
     return {root:parseFloat(getComputedStyle(document.documentElement).fontSize), element:parseFloat(getComputedStyle(el).fontSize), parent:parseFloat(getComputedStyle(el.parentElement || el).fontSize)};
@@ -443,6 +455,7 @@
     if(node?.isConnected){selected=[node];claim();}
   }
   function details() {
+    if(isSidePanel){render(remote?.snapshot||{title:'Select an element on the page to inspect',rows:[]});return;}
     if (isTop && activeFrameId !== 0 && remote) {
       render(mode === "use" ? {title:"Use mode — interact with the website, then return to Inspect", rows:[]} : remote.snapshot, remote.url);
       return;
@@ -739,7 +752,14 @@
 tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
     row.append(tree,identity);selectionHeader.append(row,list);
   }
+  function publishPanel(snapshot){
+    if(!connected||!isTop||isSidePanel)return;
+    panelState={snapshot,mode,unit,theme,view,activeFrameId,eyedropper,reviewAfter,frameOrigins};
+    const signature=JSON.stringify(panelState);
+    if(signature!==lastPanelState){lastPanelState=signature;bridge('panel-state',{state:panelState});}
+  }
   function render({title, rows = [], allRows = rows, sizes = [], incomplete = false, boxModel = null,element=null,edit=null}) {
+    publishPanel({title,rows,allRows,sizes,incomplete,boxModel,element,edit});
     reviewUI?.selected(edit);
     if(reviewUI?.focused())return;
     const signature = JSON.stringify([title, rows, allRows, showAllProperties, sizes, incomplete, boxModel,element,edit]);
@@ -887,6 +907,7 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
     return {label,plate,box};
   }
   function draw(schedule=true) {
+    if(isSidePanel)return;
     if(holdSpacingBadges&&mode==="inspect"&&!eyedropper&&selected.length===1&&selected[0].isConnected){details();if(schedule)frame=requestAnimationFrame(()=>draw());return;}
     const remaining = selected.filter(el => el.isConnected);
     if (remaining.length !== selected.length) selected = remaining;
@@ -898,7 +919,7 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
       if (alt && selected.length === 1 && hovered?.isConnected && hovered !== selected[0]) {
         const a = selected[0].getBoundingClientRect(), b = hovered.getBoundingClientRect();
         const badges=globalThis.designInspectGeometry.routes(a,b).map(measurement).filter(Boolean);
-        const obstacles=isTop?[panel.getBoundingClientRect()]:[];
+        const obstacles=isTop&&view==='popover'?[panel.getBoundingClientRect()]:[];
         const positions=globalThis.designInspectGeometry.labelPositions(badges.map(b=>b.box),{width:innerWidth,height:innerHeight},obstacles);
         for(let i=0;i<badges.length;i++) {
           const {label,plate,box}=badges[i],position=positions[i];
@@ -913,7 +934,7 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
     eyedropper=mode==='inspect' && !!value;probe=null;probeSerial++;pipette.hidden=true;alt=false;hovered=null;spacingHover=null;
     const button=root.querySelector('[data-eyedropper]');
     if(button){button.disabled=mode!=='inspect';button.setAttribute('aria-pressed',String(eyedropper));}
-    if(notify && isTop)bridge('settings');
+    if(notify && isTop)bridge(isSidePanel?'panel-settings':'settings',isSidePanel?{settings:{eyedropper}}:{});
   }
   function colorBytes(value) {
     if(!CSS.supports('color',value))return null;
@@ -985,6 +1006,7 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
   function block(event) { event.preventDefault(); event.stopImmediatePropagation(); }
   let spacingEditPoint=null,spacingEditRequest=null;
   function openSpacingAt(meta,property,point){
+    if(!isSidePanel&&view==='side-panel'){const editor=root.querySelector('.review-editor');if(editor)root.append(editor);}
     const bounds={left:point.x,right:point.x,top:point.y,bottom:point.y,width:0,height:0};
     reviewUI?.open(meta,property,{isConnected:true,getBoundingClientRect:()=>bounds}).catch(error=>console.debug('Design Inspect:',error.message));
   }
@@ -1020,11 +1042,11 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
     const eyedropperButton=root.querySelector('.eyedropper-button');if(eyedropperButton)eyedropperButton.hidden=mode==='use';
     syncInspectButton();syncSettings();
     details();
-    if (notify && isTop) bridge("settings");
+    if (notify && isTop) bridge(isSidePanel?"panel-settings":"settings",isSidePanel?{settings:{mode}}:{});
   }
   function setUnit(nextUnit,notify=true) {
     unit=nextUnit;syncSettings();
-    details();if(notify && isTop)bridge('settings');
+    details();if(notify && isTop)bridge(isSidePanel?'panel-settings':'settings',isSidePanel?{settings:{unit}}:{});
   }
   async function claim() {
     if(!reviewAfter)await compareReview(true);
@@ -1048,6 +1070,7 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
   }
   listen(window, "pointermove", event => {
     pointerPosition={x:event.clientX,y:event.clientY};holdSpacingBadges=false;
+    if(isSidePanel)return;
     if (ownEvent(event)) {
       if(root.elementFromPoint(event.clientX,event.clientY)?.closest('[data-spacing-edit]')){holdSpacingBadges=true;return;}
       const moved=!spacingAnchor || Math.hypot(event.clientX-spacingAnchor.x,event.clientY-spacingAnchor.y)>=2;
@@ -1069,6 +1092,7 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
         if(button)button.dataset.pointerPressed='true';
       }
       if(type==='pointerup' || type==='pointerleave')for(const b of root.querySelectorAll('[data-pointer-pressed]'))delete b.dataset.pointerPressed;
+      if(isSidePanel)return;
       if (ownEvent(event)) {
         const badge=root.elementFromPoint(event.clientX,event.clientY)?.closest('[data-spacing-edit]');
         if(badge){if(type==='pointerdown')editSpacingBadge(badge,{x:event.clientX,y:event.clientY});block(event);return;}
@@ -1120,9 +1144,6 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
   const pipetteButton=panel.querySelector("[data-eyedropper]");pipetteButton.append(figmaIcon('eyedropper'));listen(pipetteButton,"click",()=>setEyedropper(!eyedropper));
   syncInspectButton();
   listen(panel.querySelector('.inspect-toggle'),'click',()=>setMode(mode==='inspect'?'use':'inspect'));
-  panel.querySelector('.units-icon').append(figmaIcon('ruler'));
-  panel.querySelector('.settings-chevron').append(figmaIcon('chevron'));
-  panel.querySelector('.settings-divider').append(figmaIcon('divider'));
   panel.querySelector('.brand-label').append(figmaIcon('brand'));
   panel.querySelector('.inspect-label').append(figmaIcon('inspectLabel'));
   // Panel listeners see the full composed path, including dropdown controls.
@@ -1132,7 +1153,7 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
   },{capture:true});
   const menuSections=panel.querySelectorAll('.settings-section');
   for(const [index,key]of ['unitsLabel','themeLabel'].entries()){
-    const legend=menuSections[index].querySelector('.settings-label');legend.setAttribute('aria-label',legend.textContent);legend.replaceChildren(figmaIcon(key));
+    const label=menuSections[index].querySelector('.settings-label');label.setAttribute('aria-label',label.textContent);label.replaceChildren(figmaIcon(key));
   }
   for(const b of panel.querySelectorAll('[data-unit],[data-theme-choice]')){
     const label=b.textContent;b.setAttribute('aria-label',label);
@@ -1142,6 +1163,13 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
   for(const b of root.querySelectorAll('[data-unit]'))listen(b,'click',()=>{setUnit(b.dataset.unit);});
   for(const b of root.querySelectorAll('[data-theme-choice]'))listen(b,'click',()=>{setTheme(b.dataset.themeChoice,true);});
 
+  for(const b of root.querySelectorAll('[data-view]'))listen(b,'click',async()=>{
+    if(b.dataset.view===view)return;
+    if(!isSidePanel)preserveViewPreview();
+    const result=await bridge('set-view',{view:b.dataset.view});
+    if(!result?.ok){b.title=result?.error||'Could not switch view. Try again.';return;}
+    toggleSettings(false);
+  });
   panel.querySelector('.close').append(figmaIcon('close'));
   let frameOrigins=[];
   listen(panel.querySelector(".frame-access"), "click", async () => {
@@ -1156,7 +1184,7 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
   let drag,resize;
   const resizeHandles=[...root.querySelectorAll('.resize-handle')];
   function syncHandles() {
-    if(!isTop)return;
+    if(!isTop||isSidePanel||view==='side-panel')return;
     const bounds=panel.getBoundingClientRect();
     for(const handle of resizeHandles) {
       const vertical=['top','bottom'].includes(handle.dataset.edge);
@@ -1185,19 +1213,29 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
   async function loadPanelFonts() {
     await Promise.all(tokens.fontAssets.map(async font=>{
       try {
-        const source=connected?new Uint8Array((await runtime.sendMessage({channel:'design-inspect',type:'font',font:font.key})).bytes):`url("${new URL('fonts/'+font.file,scriptSource || location.href).href}")`;
+        const source=connected?new Uint8Array((await bridge('font',{font:font.key})).bytes):`url("${new URL('fonts/'+font.file,scriptSource || location.href).href}")`;
         const face=await new FontFace(font.family,source,{weight:font.weight}).load();
         if(abort.signal.aborted)return;panelFonts.push(face);document.fonts.add(face);syncHandles();updateDiagramRadii();scheduleTableLayout();
       }catch(error){console.debug('Design Inspect font:',error.message);}
     }));
   }
+  let settingsIconUrl;
+  async function loadSettingsIcon(){
+    try{
+      const svg=connected?(await bridge('settings-icon'))?.svg:await (await fetch(new URL('assets/icons/settings.svg',scriptSource||location.href))).text();
+      if(!svg||abort.signal.aborted)return;
+      settingsIconUrl=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));
+      panel.querySelector('.settings-icon').style.setProperty('--settings-icon',`url("${settingsIconUrl}")`);
+    }catch(error){console.debug('Design Inspect settings icon:',error.message);}
+  }
   const header = panel.querySelector("header");
   listen(header, "pointerdown", event => {
-    if (event.target.closest("button, select")) return;
+    if (isSidePanel || event.target.closest("button, select")) return;
     const r = panel.getBoundingClientRect(); drag = {x:event.clientX-r.left,y:event.clientY-r.top};
     header.setPointerCapture(event.pointerId); event.preventDefault();
   });
   function place(left, top) {
+    if(isSidePanel)return;
     panel.style.left = `${Math.max(8, Math.min(left, innerWidth-panel.offsetWidth-8))}px`;
     panel.style.top = `${Math.max(8, Math.min(top, innerHeight-panel.offsetHeight-8))}px`;
     panel.style.right = "auto";
@@ -1205,10 +1243,21 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
   }
   listen(header, "pointermove", event => { if (drag) place(event.clientX-drag.x, event.clientY-drag.y); });
   for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) listen(header, type, () => {drag = null;});
-  listen(window, "resize", () => { const r = panel.getBoundingClientRect(); place(r.left, r.top);updateDiagramRadii(); });
+  listen(window, "resize", () => { if(viewPreviewContext)preserveViewPreview();const r = panel.getBoundingClientRect(); place(r.left, r.top);updateDiagramRadii(); });
   function receive(message, sender, respond) {
     if (message?.channel !== "design-inspect" || sender.id !== runtime.id) return;
-    if (message.type === "get-state" && isTop) {respond({mode, unit, activeFrameId,eyedropper,reviewContext:{url:location.href,width:innerWidth,height:innerHeight}}); return;}
+    if(message.type==='get-panel-state'&&isTop){respond(panelState);return;}
+    if(message.type==='preserve-view'){preserveViewPreview();return;}
+    if(message.type==='set-view'&&isTop){preserveViewPreview();view=message.view;host.dataset.view=view;const editor=root.querySelector('.review-editor');if(view==='popover'&&editor?.parentNode!==panel)panel.insertBefore(editor,content);syncSettings();syncHandles();details();respond({ok:true});return;}
+    if(message.type==='panel-settings'&&isTop&&!isSidePanel){
+      const settings=message.settings||{};
+      if(['inspect','use'].includes(settings.mode))setMode(settings.mode);
+      if(['auto','px','rem','em'].includes(settings.unit))setUnit(settings.unit);
+      if(['system','light','dark'].includes(settings.theme))setTheme(settings.theme,true);
+      if(typeof settings.eyedropper==='boolean')setEyedropper(settings.eyedropper);
+      details();respond({ok:true});return;
+    }
+    if (message.type === "get-state" && isTop) {respond({mode, unit,view, activeFrameId,eyedropper,reviewContext:{url:location.href,width:innerWidth,height:innerHeight}}); return;}
     if(message.type==='review-open-spacing'&&isTop&&message.frameId===activeFrameId){spacingEditRequest=message;openRemoteSpacing();return;}
     if(message.type==='review-edit'){applyReview(message.command).then(respond,error=>respond({error:error.message}));return true;}
     if(message.type==='review-updated'&&isTop){reviewUI?.update(message.result);return;}
@@ -1252,17 +1301,44 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
     }
   }
   function destroy(notify = true) {
+    clearTimeout(viewTransitionTimer);
+    if(settingsIconUrl)URL.revokeObjectURL(settingsIconUrl);
     reviewUI?.destroy();
     overrides?.clear();
     if (notify && isTop) bridge("close");
     cancelAnimationFrame(frame);cancelAnimationFrame(tableLayoutFrame);hideParameterHint(); abort.abort(); frameObserver.disconnect();panelObserver?.disconnect();for(const face of panelFonts)document.fonts.delete(face); host.remove();
-    if (connected) runtime.onMessage.removeListener(receive);
+    if (connected) {runtime.onMessage.removeListener(receive);runtime.onMessage.removeListener(receivePanel);}
+    panelConnection?.disconnect();
     delete globalThis[key];
   }
   listen(panel.querySelector('.all-properties'),'click',()=>{showAllProperties=!showAllProperties;details();});
   listen(panel.querySelector(".close"), "click", () => destroy());
+  function receivePanel(message,sender){
+    if(!isSidePanel||sender.id!==runtime.id||message.channel!=='design-inspect-panel'||message.tabId!==panelTabId)return;
+    if(message.type==='panel-unavailable'){
+      remote={snapshot:{title:'Open Design Inspect from the extension icon to inspect this page',rows:[]}};
+      frameOrigins=[];panel.querySelector('.frame-access').hidden=true;details();return;
+    }
+    if(message.type==='panel-state'){
+      const state=message.state;activeFrameId=state.activeFrameId;unit=state.unit;view='side-panel';
+      remote={snapshot:state.snapshot};
+      setTheme(state.theme);mode=state.mode;setMode(mode,false);setEyedropper(state.eyedropper,false);
+      reviewAfter=state.reviewAfter;reviewUI?.view(reviewAfter);frameOrigins=state.frameOrigins||[];
+      const access=panel.querySelector('.frame-access');access.hidden=!frameOrigins.length;
+      details();return;
+    }
+    receive({...message,channel:'design-inspect'},sender,()=>{});
+  }
+  let panelConnection=null;
   globalThis[key] = { destroy };
-  if(isTop){syncHandles();loadPanelFonts();}
-  if (connected) {runtime.onMessage.addListener(receive); bridge("ready");}
+  if(isTop){syncHandles();loadPanelFonts();loadSettingsIcon();}
+  if (connected) {
+    if(isSidePanel){
+      runtime.onMessage.addListener(receivePanel);
+      panelConnection=runtime.connect({name:`design-inspect-panel:${panelTabId}`});
+      listen(document,'visibilitychange',()=>bridge('panel-visibility',{visible:document.visibilityState==='visible'}));
+      bridge('panel-ready').then(state=>{if(state&&!abort.signal.aborted)receivePanel({channel:'design-inspect-panel',tabId:panelTabId,type:'panel-state',state},{id:runtime.id});});
+    }else{runtime.onMessage.addListener(receive);bridge('ready');}
+  }
   draw();
 })();
