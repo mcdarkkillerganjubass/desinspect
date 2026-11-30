@@ -130,6 +130,7 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
     sitePage=page;sidePage=await CDP.connect(nativeTarget.webSocketDebuggerUrl);page=sidePage;
     await page.call('DOM.enable');await page.call('Runtime.enable');
     await until(()=>control(a=>a.class?.split(' ').includes('settings-icon'),"return this.style.getPropertyValue('--settings-icon').includes('blob:')").catch(()=>false),'Figma settings icon loaded');
+    assert.equal(await control(a=>a.class==='panel',"return getComputedStyle(this.querySelector('.close')).display"),'none','Side panel hides the in-panel close button');
     await control(a=>a.class?.split(' ').includes('settings-button'),'this.click()');
     assert.equal(await control(a=>a.class?.split(' ').includes('settings-menu'),"return this.querySelector('[data-view]').dataset.view"),'side-panel');
     assert.equal(await control(a=>a['data-view']==='side-panel',"return this.getAttribute('aria-pressed')"),'true');

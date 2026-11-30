@@ -299,7 +299,7 @@
   if(isSidePanel){
     host.dataset.sidePanel='true';
     const style=document.createElement('style');
-    style.textContent=`:host([data-side-panel]) .panel {inset:0!important;width:100%!important;height:100%!important;min-width:0;max-width:none;min-height:0;max-height:none;border:0;border-radius:0;box-shadow:none} :host([data-side-panel]) header {cursor:default} :host([data-side-panel]) .resize-handle {display:none!important}`;
+    style.textContent=`:host([data-side-panel]) .panel {inset:0!important;width:100%!important;height:100%!important;min-width:0;max-width:none;min-height:0;max-height:none;border:0;border-radius:0;box-shadow:none} :host([data-side-panel]) header {cursor:default} :host([data-side-panel]) .resize-handle,:host([data-side-panel]) .close {display:none!important}`;
     root.append(style);
   }else{
     const style=document.createElement('style');
