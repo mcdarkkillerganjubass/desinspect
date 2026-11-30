@@ -26,7 +26,7 @@ const makeServer = () => {
   const server = createServer((req,res) => {
     const pathname=new URL(req.url,'http://localhost').pathname;
     const fixtureFiles=['design-tokens.js','figma-icons.js','geometry.js','css-values.js','layout-icons.js','spacing.js','box-model.js','inspect.js'];
-    if(pathname==='/browser.html'||fixtureFiles.some(file=>pathname==='/'+file)||['/assets/icons/settings.svg','/fonts/InterVariable.woff2','/fonts/GoogleSansCode.ttf'].includes(pathname)){
+    if(pathname==='/browser.html'||fixtureFiles.some(file=>pathname==='/'+file)||['/assets/icons/settings.svg','/fonts/InterVariable.woff2','/fonts/GoogleSansCode.ttf','/fonts/ZillaSlab-Medium.ttf'].includes(pathname)){
       const file=pathname==='/browser.html'?'tests/browser.html':pathname.slice(1);
       res.setHeader('Content-Type',pathname.endsWith('.js')?'application/javascript':pathname.endsWith('.html')?'text/html':'application/octet-stream');res.end(readFileSync(join(repo,file)));return;
     }

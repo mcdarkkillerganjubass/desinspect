@@ -24,6 +24,7 @@
   "font-ui-caption": "400 11px/1.2 var(--di-font-family-ui)",
   "font-selection-name": "500 13px/18px var(--di-font-family-ui)",
   "font-heading": "500 16px/20px var(--di-font-family-heading)",
+  "font-settings": "500 16px/20px var(--di-font-family-notes-heading)",
   "font-code-compact": "400 13px/1.2 var(--di-font-family-code)",
   "font-code-caption-compact": "400 11px/1.2 var(--di-font-family-code)",
   "font-code-label": "400 13px/16px var(--di-font-family-code)",

@@ -86,7 +86,18 @@
     assert(menu.querySelector('[data-view]').dataset.view==='side-panel','Side panel comes first');
     assert(menu.querySelector('[data-view=side-panel]').getAttribute('aria-pressed')==='true','Side panel is selected by default');
     const optionStyle=getComputedStyle(menu.querySelector('[data-unit]'));
-    assert(optionStyle.fontFamily.includes('Design Inspect Inter')&&optionStyle.fontSize==='16px'&&optionStyle.fontWeight==='400'&&optionStyle.lineHeight==='20px','Units and View use Theme label typography');
+    assert(optionStyle.fontFamily.includes('Design Inspect Notes Heading')&&optionStyle.fontSize==='16px'&&optionStyle.fontWeight==='500'&&optionStyle.lineHeight==='20px','Settings use the bundled stable Theme font');
+    for(let attempt=0;attempt<30&&![...document.fonts].some(face=>face.family==='Design Inspect Notes Heading'&&face.status==='loaded');attempt++)await tick();
+    assert([...document.fonts].some(face=>face.family==='Design Inspect Notes Heading'&&face.status==='loaded'),'Bundled stable Theme font loaded');
+    const fontCanvas=document.createElement('canvas'),fontContext=fontCanvas.getContext('2d');
+    fontContext.font='500 16px "Design Inspect Notes Heading"';
+    for(const [key,text]of [['systemLabel','System'],['themeLabel','Theme']]){
+      const reference=document.createElement('span');reference.innerHTML=designInspectFigmaIcons[key];menu.append(reference);
+      const bounds=reference.querySelector('svg').getBBox(),metrics=fontContext.measureText(text);
+      assert(Math.abs(metrics.actualBoundingBoxLeft+metrics.actualBoundingBoxRight-bounds.width)<.2,'Rendered '+text+' ink width: '+(metrics.actualBoundingBoxLeft+metrics.actualBoundingBoxRight)+'; stable SVG: '+bounds.width);
+      assert(Math.abs(metrics.actualBoundingBoxAscent+metrics.actualBoundingBoxDescent-bounds.height)<.2,'Rendered '+text+' ink height: '+(metrics.actualBoundingBoxAscent+metrics.actualBoundingBoxDescent)+'; stable SVG: '+bounds.height);
+      reference.remove();
+    }
     const headingStyle=getComputedStyle(menu.querySelector('.settings-label'));
     assert([...menu.querySelectorAll('.settings-label')].every(label=>{const style=getComputedStyle(label);return style.fontFamily===headingStyle.fontFamily&&style.fontSize===headingStyle.fontSize&&style.fontWeight===headingStyle.fontWeight&&style.lineHeight===headingStyle.lineHeight}),'All settings group headings use one typography');
     assert([...menu.querySelectorAll('[data-unit]')].every(option=>option.querySelectorAll('.figma-icon').length===0&&option.lastChild.nodeType===Node.TEXT_NODE),'Unit labels use the shared segment text style');
