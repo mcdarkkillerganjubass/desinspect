@@ -169,10 +169,9 @@
       .dropdown-surface { pointer-events:auto; border:var(--di-border-hairline-width) solid var(--di-color-border-subtle); border-radius:var(--di-radius-popover); background:var(--di-color-surface-popover); color:var(--di-color-text-primary); box-shadow:var(--di-shadow-floating); }
       .settings-menu { position:fixed; z-index:var(--di-layer-popover); top:var(--di-size-settings-offset-top); right:var(--di-size-settings-offset-right); display:flex; flex-direction:column; gap:var(--di-space-section); width:var(--di-size-settings-width); height:auto; padding:var(--di-space-control-horizontal) var(--di-space-group) var(--di-space-group); }
       .settings-section { display:grid; grid-template-rows:var(--di-size-line-heading) var(--di-size-control); gap:var(--di-space-related); width:var(--di-size-settings-content-width); height:var(--di-size-settings-section-height); flex:none; margin:0; padding:0; }
-      .settings-label { display:block; width:var(--di-size-settings-content-width); height:var(--di-size-line-heading); margin:0; padding:0; }
-      .settings-label[aria-label="View"] { font:var(--di-font-heading); }
+      .settings-label { display:block; width:var(--di-size-settings-content-width); height:var(--di-size-line-heading); margin:0; padding:0; font-family:var(--di-font-family-ui); font-size:var(--di-font-size-heading); font-weight:var(--di-font-weight-regular); line-height:var(--di-font-line-height-heading); }
       .settings-options { display:flex; gap:var(--di-space-pixel-alignment); width:var(--di-size-settings-content-width); height:var(--di-size-control); }
-      .settings-options button { appearance:none; display:flex; align-items:flex-start; justify-content:center; flex:1 1 0; min-width:0; height:var(--di-size-control); margin:0; padding:0 var(--di-space-control-horizontal) var(--di-space-related); border:0; border-radius:0; background:transparent; color:var(--di-color-text-primary); font-family:var(--di-font-family-heading); font-size:var(--di-font-size-heading); font-weight:var(--di-font-weight-medium); line-height:var(--di-font-line-height-heading); box-shadow:inset 0 0 0 var(--di-space-pixel-alignment) var(--di-color-border-default); cursor:pointer; }
+      .settings-options button { appearance:none; display:flex; align-items:flex-start; justify-content:center; flex:1 1 0; min-width:0; height:var(--di-size-control); margin:0; padding:0 var(--di-space-control-horizontal) var(--di-space-related); border:0; border-radius:0; background:transparent; color:var(--di-color-text-primary); font-family:var(--di-font-family-ui); font-size:var(--di-font-size-heading); font-weight:var(--di-font-weight-regular); line-height:var(--di-font-line-height-heading); box-shadow:inset 0 0 0 var(--di-space-pixel-alignment) var(--di-color-border-default); cursor:pointer; }
       .settings-options button[data-view] { align-items:center; padding:0 var(--di-space-related); }
       .settings-options button:first-child { border-radius:var(--di-radius-control) 0 0 var(--di-radius-control); }
       .settings-options button:last-child { border-radius:0 var(--di-radius-control) var(--di-radius-control) 0; }
@@ -1151,13 +1150,10 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
     const path=event.composedPath();
     if(!path.includes(panel.querySelector('.settings-menu')) && !path.includes(panel.querySelector('.settings-button')))toggleSettings(false);
   },{capture:true});
-  const menuSections=panel.querySelectorAll('.settings-section');
-  for(const [index,key]of ['unitsLabel','themeLabel'].entries()){
-    const label=menuSections[index].querySelector('.settings-label');label.setAttribute('aria-label',label.textContent);label.replaceChildren(figmaIcon(key));
-  }
+  for(const label of panel.querySelectorAll('.settings-label'))label.setAttribute('aria-label',label.textContent);
   for(const b of panel.querySelectorAll('[data-unit],[data-theme-choice]')){
     const label=b.textContent;b.setAttribute('aria-label',label);
-    b.replaceChildren(...(b.dataset.themeChoice?[figmaIcon(b.dataset.themeChoice),figmaIcon(b.dataset.themeChoice+'Label')]:[figmaIcon(b.dataset.unit)]));
+    b.replaceChildren(...(b.dataset.themeChoice?[figmaIcon(b.dataset.themeChoice),document.createTextNode(label)]:[document.createTextNode(label)]));
   }
   listen(panel.querySelector('.settings-button'),'click',event=>toggleSettings(panel.querySelector('.settings-menu').hidden,event.detail===0));
   for(const b of root.querySelectorAll('[data-unit]'))listen(b,'click',()=>{setUnit(b.dataset.unit);});

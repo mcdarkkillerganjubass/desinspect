@@ -86,9 +86,12 @@
     assert(menu.querySelector('[data-view]').dataset.view==='side-panel','Side panel comes first');
     assert(menu.querySelector('[data-view=side-panel]').getAttribute('aria-pressed')==='true','Side panel is selected by default');
     const optionStyle=getComputedStyle(menu.querySelector('[data-unit]'));
-    assert([...menu.querySelectorAll('.settings-options button')].every(button=>{const style=getComputedStyle(button);return style.fontFamily===optionStyle.fontFamily&&style.fontSize===optionStyle.fontSize&&style.fontWeight===optionStyle.fontWeight&&style.lineHeight===optionStyle.lineHeight}),'All settings segments use one typography and size');
+    assert(optionStyle.fontFamily.includes('Design Inspect Inter')&&optionStyle.fontSize==='16px'&&optionStyle.fontWeight==='400'&&optionStyle.lineHeight==='20px','Units and View use Theme label typography');
+    const headingStyle=getComputedStyle(menu.querySelector('.settings-label'));
+    assert([...menu.querySelectorAll('.settings-label')].every(label=>{const style=getComputedStyle(label);return style.fontFamily===headingStyle.fontFamily&&style.fontSize===headingStyle.fontSize&&style.fontWeight===headingStyle.fontWeight&&style.lineHeight===headingStyle.lineHeight}),'All settings group headings use one typography');
+    assert([...menu.querySelectorAll('[data-unit]')].every(option=>option.querySelectorAll('.figma-icon').length===0&&option.lastChild.nodeType===Node.TEXT_NODE),'Unit labels use the shared segment text style');
     assert(getComputedStyle(menu).maxHeight==='none'&&getComputedStyle(menu).overflowY==='visible','Dropdown has no height cap or internal scrolling');
-    assert(menu.querySelector('[aria-label=Units] .settings-label svg')&&menu.querySelector('[aria-label=Theme] .settings-label svg'),'Existing Figma headings remain unchanged');
+    assert([...menu.querySelectorAll('.settings-label')].every(label=>label.lastChild.nodeType===Node.TEXT_NODE),'Group headings use shared text labels');
     click(menu.querySelector('[data-theme-choice=light]'));
     assert(inspectorRoot.host.dataset.theme==='light' && !menu.hidden,'Theme selection applies without closing');
     click(menu.querySelector('[data-theme-choice=dark]'));
@@ -99,7 +102,7 @@
     click(menu.querySelector('[data-unit=auto]'));
     settings.focus();await tick();assert(!menu.hidden,'Moving focus does not dismiss dropdown');
     assert(menu.getBoundingClientRect().width===270 && menu.lastElementChild.getBoundingClientRect().bottom<=menu.getBoundingClientRect().bottom,'Dropdown fits all settings without clipping');
-    for(const option of menu.querySelectorAll('[data-theme-choice]')){assert(option.querySelectorAll('.figma-icon').length===2,'Theme option has an icon and label');assert(option.firstElementChild.getBoundingClientRect().width===16,'Theme glyph retains 16px size');}
+    for(const option of menu.querySelectorAll('[data-theme-choice]')){assert(option.querySelectorAll('.figma-icon').length===1,'Theme option keeps its icon');assert(option.firstElementChild.getBoundingClientRect().width===16,'Theme glyph retains 16px size');assert(option.lastChild.nodeType===Node.TEXT_NODE,'Theme label uses shared segment text');}
     click(inspectToggle);assert(menu.hidden,'Other header control dismisses menu');click(inspectToggle);
     click(settings);click(trigger);assert(menu.hidden,'Outside click dismisses menu');
     click(settings);click(settings);assert(menu.hidden,'Trigger closes menu');
