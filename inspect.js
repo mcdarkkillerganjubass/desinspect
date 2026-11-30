@@ -998,6 +998,56 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
     forwardProbe({x,y,width:innerWidth,height:innerHeight,candidates});
   });
   const ownEvent = event => event.composedPath().includes(host);
+  function isolateControlEvent(event){
+    if(!event.isTrusted)return;
+    const target=root.elementFromPoint(event.clientX,event.clientY);
+    if(!target)return;
+    const EventClass=event instanceof PointerEvent?PointerEvent:MouseEvent;
+    const forwarded=new EventClass(event.type,{
+      bubbles:true,cancelable:true,composed:false,view:window,detail:event.detail,
+      clientX:event.clientX,clientY:event.clientY,screenX:event.screenX,screenY:event.screenY,
+      button:event.button,buttons:event.buttons,ctrlKey:event.ctrlKey,shiftKey:event.shiftKey,
+      altKey:event.altKey,metaKey:event.metaKey,pointerId:event.pointerId,pointerType:event.pointerType,
+      isPrimary:event.isPrimary,pressure:event.pressure,width:event.width,height:event.height
+    });
+    // Keep native focusing/selection on mousedown, but contain UI handlers in the shadow root.
+    event.stopImmediatePropagation();
+    const accepted=target.dispatchEvent(forwarded);
+    if(!accepted||(['click','dblclick'].includes(event.type)&&!target.closest('select,option')))event.preventDefault();
+  }
+  let focusedInspectorControl=null;
+  const deferredFocusEvents=[];
+  function releaseFocusEvents(){
+    for(const {target,type,bubbles,relatedTarget}of deferredFocusEvents.splice(0)){
+      if(target===window||target.isConnected)target.dispatchEvent(new FocusEvent(type,{bubbles,relatedTarget}));
+    }
+  }
+  for(const type of ['blur','focusout','focus','focusin'])listen(window,type,event=>{
+    if(isSidePanel||mode!=='inspect')return;
+    if(ownEvent(event)){
+      event.stopImmediatePropagation();
+      const target=(type==='blur'||type==='focusout')?focusedInspectorControl:root.activeElement;
+      if(type==='focus'||type==='focusin')focusedInspectorControl=target;
+      target?.dispatchEvent(new FocusEvent(type,{bubbles:event.bubbles,composed:false,relatedTarget:event.relatedTarget}));
+      return;
+    }
+    if((type==='blur'||type==='focusout')&&(event.relatedTarget===host||!event.relatedTarget)){
+      if(type==='blur'&&event.target===window)clearWindowFocusState();
+      if(!deferredFocusEvents.some(item=>item.target===event.target&&item.type===type))deferredFocusEvents.push({target:event.target,type,bubbles:event.bubbles,relatedTarget:event.relatedTarget});
+      event.stopImmediatePropagation();
+    }
+  },{capture:true});
+  function isolateTypingEvent(event){
+    if(isSidePanel||mode!=='inspect'||!ownEvent(event)||!root.activeElement?.matches('input,textarea,select'))return false;
+    event.stopImmediatePropagation();
+    const accepted=root.activeElement.dispatchEvent(new KeyboardEvent(event.type,{
+      key:event.key,code:event.code,location:event.location,repeat:event.repeat,
+      ctrlKey:event.ctrlKey,shiftKey:event.shiftKey,altKey:event.altKey,metaKey:event.metaKey,
+      bubbles:true,cancelable:true,composed:false
+    }));
+    if(!accepted)event.preventDefault();
+    return true;
+  }
   function target(event) {
     // shortcut: inspect the outer element of Shadow DOM; add internal traversal when needed.
     return event.target instanceof Element && event.target !== host ? event.target : null;
@@ -1037,6 +1087,7 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
   function setMode(nextMode, notify = true) {
     if(nextMode==='use' && pinnedHover){pinnedHover=false;bridge('release-hover');}
     holdSpacingBadges=false;mode = nextMode; alt = false; hovered = null;spacingHover=null;
+    if(mode==='use')releaseFocusEvents();
     setEyedropper(eyedropper,false);
     const eyedropperButton=root.querySelector('.eyedropper-button');if(eyedropperButton)eyedropperButton.hidden=mode==='use';
     syncInspectButton();syncSettings();
@@ -1104,6 +1155,8 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
           block(event);
         } else if(mode==='inspect'&&type==='pointerdown'&&root.elementFromPoint(event.clientX,event.clientY)?.closest('button')) {
           block(event);
+        } else if(mode==='inspect'&&!['pointerout','pointerleave','mouseout','mouseleave','touchstart','touchend'].includes(type)) {
+          isolateControlEvent(event);
         }
         return;
       }
@@ -1114,6 +1167,7 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
     }, {capture:true, passive:false});
   }
   listen(window, "keydown", event => {
+    if(isolateTypingEvent(event))return;
     const badge=ownEvent(event)&&root.activeElement?.closest('[data-spacing-edit]');if(badge&&(event.key==='Enter'||event.key===' ')){block(event);editSpacingBadge(badge);return;}
     if(ownEvent(event)&&root.activeElement?.matches('input,textarea'))return;
     if(event.altKey&&event.shiftKey&&event.code==='KeyP'&&!event.ctrlKey&&!event.metaKey){block(event);if(!event.repeat)bridge('toggle-pinned-inspect').then(result=>{if(!abort.signal.aborted&&result?.ok!==false){pinnedHover=!!result?.pinned;setMode(result?.mode||'inspect');}});return;}
@@ -1134,10 +1188,12 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
   listen(window, "keyup", event => {
     if (mode === "inspect" && (event.key==='Alt' || alt !== event.altKey)) bridge("modifiers", {alt:event.altKey});
     alt = event.altKey;
+    if(isolateTypingEvent(event))return;
     if (mode === "inspect" && !ownEvent(event)) event.stopImmediatePropagation();
   }, {capture:true});
   listen(window,"pointercancel",()=>{for(const b of root.querySelectorAll('[data-pointer-pressed]'))delete b.dataset.pointerPressed;},{capture:true});
-  listen(window, "blur", () => {for(const b of root.querySelectorAll('[data-pointer-pressed]'))delete b.dataset.pointerPressed;if(isTop && alt && !document.hasFocus())bridge('modifiers',{alt:false});alt = false; hovered = null;probe=null;probeSerial++;pipette.hidden=true;});
+  function clearWindowFocusState(){for(const b of root.querySelectorAll('[data-pointer-pressed]'))delete b.dataset.pointerPressed;if(isTop && alt && !document.hasFocus())bridge('modifiers',{alt:false});alt = false; hovered = null;probe=null;probeSerial++;pipette.hidden=true;}
+  listen(window, "blur", clearWindowFocusState);
   listen(document, "pointerleave", () => {hovered = null;probe=null;probeSerial++;pipette.hidden=true;});
   for(const type of ["scroll","resize"])listen(window,type,()=>{holdSpacingBadges=false;hideParameterHint();root.querySelector('.box-tooltip').hidden=true;probe=null;probeSerial++;pipette.hidden=true;if(eyedropper)bridge("pixel-invalidate");},{capture:true});
   const pipetteButton=panel.querySelector("[data-eyedropper]");pipetteButton.append(figmaIcon('eyedropper'));listen(pipetteButton,"click",()=>setEyedropper(!eyedropper));
@@ -1297,6 +1353,7 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
     }
   }
   function destroy(notify = true) {
+    mode='use';releaseFocusEvents();
     clearTimeout(viewTransitionTimer);
     if(settingsIconUrl)URL.revokeObjectURL(settingsIconUrl);
     reviewUI?.destroy();

@@ -149,6 +149,72 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
   assert.equal(await control(a=>a.class==='panel','return getComputedStyle(this).lineHeight'),'15.6px','120 percent line height');
   assert.equal(await control(a=>a.class==='panel',"return getComputedStyle(this).fontFamily.includes('Design Inspect Inter')"),true);
   assert.equal(await control(a=>a.class==='panel',"return [...this.querySelectorAll('*')].every(node=>parseFloat(getComputedStyle(node).fontSize)>=11)"),true,'No content below 11px');
+  if(process.env.COMMENT_DROPDOWN_TEST) {
+    const site=page;sitePage=site;
+    const contexts=[['main',undefined],['same',await frameContext('same')],['cross',await frameContext('cross')]];
+    const clickControl=async selector=>{
+      const point=await control(selector,"this.scrollIntoView({block:'center'});const r=this.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}");
+      await page.call('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1});
+      await page.call('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'left',clickCount:1});
+    };
+    const saved=()=>worker.eval(`reviewStore.run(${tabId},'get')`);
+    for(const view of ['popover','side-panel']){
+      if(view==='side-panel'){
+        await clickControl(a=>a.class?.split(' ').includes('settings-button'));
+        await clickControl(a=>a['data-view']==='side-panel');
+        const target=await until(async()=>(await targets()).find(t=>t.url.includes('/sidepanel.html?tabId='+tabId)),'Native panel');
+        sidePage=await CDP.connect(target.webSocketDebuggerUrl);page=sidePage;
+        await page.call('DOM.enable');await page.call('Runtime.enable');await delay(500);
+      }
+      for(const [frameName,context]of contexts){
+      const dropdownId='comment-dropdown-'+view+'-'+frameName;
+      if(await worker.eval(`state(${tabId}).then(s=>s.mode!=='use')`))await mode('use');
+      await site.call('Page.bringToFront');
+      await site.eval(`{
+      const trigger=document.querySelector('#${frameName==='main'?'main':'inside'}'),menu=document.createElement('div');menu.id=${JSON.stringify(dropdownId)};menu.textContent='Dropdown option';menu.style.cssText='position:fixed;left:20px;top:70px;padding:20px;background:white';menu.hidden=true;document.body.append(menu);
+      window.dropdownEvents=[];
+      trigger.onclick=()=>{trigger.focus();menu.hidden=false;};
+      document.addEventListener('pointerdown',e=>{if(e.target!==trigger&&!menu.contains(e.target)){dropdownEvents.push('outside pointerdown');menu.hidden=true;}},true);
+      document.addEventListener('click',e=>{if(e.target!==trigger&&!menu.contains(e.target)){dropdownEvents.push('outside click');menu.hidden=true;}},true);
+      trigger.addEventListener('blur',()=>{dropdownEvents.push('trigger blur');menu.hidden=true;});
+      window.addEventListener('blur',()=>{dropdownEvents.push('window blur');menu.hidden=true;});
+      document.addEventListener('keydown',e=>{if(e.key==='Escape'){dropdownEvents.push('Escape');menu.hidden=true;}},true);
+      trigger.click();
+    }`,context);
+    if(view==='side-panel')await worker.eval(`send(${tabId},0,{type:'panel-settings',settings:{mode:'inspect'}})`);
+    else await mode('inspect');
+    await until(async()=>{
+      await site.eval(`document.getElementById(${JSON.stringify(dropdownId)}).click()`,context);
+      return control(a=>a.class==='panel',`return this.querySelector('.name')?.textContent.includes(${JSON.stringify(dropdownId)})`);
+    },'Dropdown selected: '+view+'/'+frameName);
+    await control(a=>a.class==='panel',"this.style.height='90vh';this.querySelector('.review-comment textarea').scrollIntoView({block:'center'})");
+    await clickControl(a=>a['aria-label']==='Comment for fix note');
+    const checkOpen=async()=>assert.equal(await site.eval(`document.getElementById(${JSON.stringify(dropdownId)}).hidden`,context),false,view+'/'+frameName+': '+await site.eval('JSON.stringify(dropdownEvents)',context));
+    await checkOpen();
+    const comment=view+'/'+frameName+'\nDraft';
+    await page.call('Input.insertText',{text:view+'/'+frameName});
+    await page.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'});
+    await page.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+    await page.call('Input.insertText',{text:'Draft'});
+    await page.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    await page.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    assert.equal(await control(a=>a['aria-label']==='Comment for fix note','return this.value').catch(error=>{throw Error(view+'/'+frameName+': '+error.message);}),comment,'Multiline typing works');
+    await checkOpen();
+    await clickControl(a=>a.class?.split(' ').includes('review-comment-save'));
+    await until(async()=>(await saved()).document?.records.some(r=>r.comment===comment),'Comment saved');await checkOpen();
+    await control(a=>a['aria-label']==='Comment for fix note','this.select()');
+    await page.call('Input.insertText',{text:comment+' updated'});
+    await clickControl(a=>a.class?.split(' ').includes('review-comment-save'));
+    await until(async()=>(await saved()).document?.records.some(r=>r.comment===comment+' updated'),'Comment updated');await checkOpen();
+    await clickControl(a=>a.class?.split(' ').includes('review-comment-delete'));
+    await until(async()=>!(await saved()).document?.records.some(r=>r.comment===comment+' updated'),'Comment deleted');await checkOpen();
+    await mode('use');
+    await until(()=>site.eval(`document.body.dispatchEvent(new MouseEvent('pointerdown',{bubbles:true}));document.getElementById(${JSON.stringify(dropdownId)}).hidden`,context),'Use restores normal outside-click behavior: '+view+'/'+frameName);
+    await site.eval(`document.getElementById(${JSON.stringify(dropdownId)}).remove()`,context);
+      }
+    }
+    console.log('PASS: Popover/Side panel comments focus, typing, Add/Update/Delete, main/same/cross-origin frames, Use behavior');return;
+  }
   if(process.env.SIDE_PANEL_TEST) {
     const site=page;sitePage=site;
     const crossWorld=await frameContext('cross');

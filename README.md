@@ -69,6 +69,8 @@ The settings menu includes **View → Side panel / Popover**, with Side panel se
 
 **Use** hides highlights and allows normal website interaction. Open a dropdown or modal, then return to Inspect. Switching modes preserves the selection while its elements remain in the document. The mode controls preserve page focus and intercept their own pointer events before document-level outside-click handlers, so typical click-opened dropdowns stay open.
 
+In Inspect, clicking and typing in Fix notes comments is contained within the inspector. Page blur/focusout events caused by entering the inspector are deferred until returning to Use or closing the inspector, keeping application dropdowns open while adding, updating or deleting comments. `COMMENT_DROPDOWN_TEST=1 node tests/extension.cjs` checks both views, main-page and same/cross-origin iframe selections, multiline input, Escape, saved comments and restored Use behavior.
+
 | Control | Behavior |
 | --- | --- |
 | Click | Select one element, including one child from a multiple selection. |
