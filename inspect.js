@@ -173,7 +173,7 @@
       .settings-label[aria-label="View"] { font:var(--di-font-heading); }
       .settings-options { display:flex; gap:var(--di-space-pixel-alignment); width:var(--di-size-settings-content-width); height:var(--di-size-control); }
       .settings-options button { appearance:none; display:flex; align-items:flex-start; justify-content:center; flex:1 1 0; min-width:0; height:var(--di-size-control); margin:0; padding:0 var(--di-space-control-horizontal) var(--di-space-related); border:0; border-radius:0; background:transparent; color:var(--di-color-text-primary); box-shadow:inset 0 0 0 var(--di-space-pixel-alignment) var(--di-color-border-default); cursor:pointer; }
-      .settings-options button[data-view] { align-items:center; padding:0 var(--di-space-related); font:var(--di-font-heading); }
+      .settings-options button[data-view] { align-items:center; padding:0 var(--di-space-related); }
       .settings-options button:first-child { border-radius:var(--di-radius-control) 0 0 var(--di-radius-control); }
       .settings-options button:last-child { border-radius:0 var(--di-radius-control) var(--di-radius-control) 0; }
       .settings-options button[aria-pressed=true] { background:var(--di-color-action); color:var(--di-color-text-on-accent); box-shadow:none; }

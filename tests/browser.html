@@ -85,6 +85,7 @@
     assert(settings.getBoundingClientRect().width===settingsWidth,'Icon button keeps its width when units change');
     assert(menu.querySelector('[data-view]').dataset.view==='side-panel','Side panel comes first');
     assert(menu.querySelector('[data-view=side-panel]').getAttribute('aria-pressed')==='true','Side panel is selected by default');
+    assert(getComputedStyle(menu.querySelector('[data-view]')).font===getComputedStyle(menu.querySelector('[data-unit]')).font,'View options use the same typography as unit options');
     assert(getComputedStyle(menu).maxHeight==='none'&&getComputedStyle(menu).overflowY==='visible','Dropdown has no height cap or internal scrolling');
     assert(menu.querySelector('[aria-label=Units] .settings-label svg')&&menu.querySelector('[aria-label=Theme] .settings-label svg'),'Existing Figma headings remain unchanged');
     click(menu.querySelector('[data-theme-choice=light]'));
