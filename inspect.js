@@ -314,6 +314,7 @@
   const abort = new AbortController();
   const listen = (target, type, handler, options = {}) => target.addEventListener(type, handler, { ...options, signal: abort.signal });
   const frameObserver = new MutationObserver(records => {
+    if(!isSidePanel)syncPopoverLayer();
     if (records.some(record => [...record.addedNodes, ...record.removedNodes].some(node => node instanceof Element && (node.matches("iframe, frame") || node.querySelector("iframe, frame"))))) bridge("frames-changed");
   });
   if (connected && !isSidePanel) frameObserver.observe(document.documentElement, {childList:true, subtree:true});
@@ -998,17 +999,38 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
     forwardProbe({x,y,width:innerWidth,height:innerHeight,candidates});
   });
   const ownEvent = event => event.composedPath().includes(host);
+  let hostInModal=false;
+  function syncPopoverLayer(enteringInspect=false){
+    // Native light-dismiss and modal inertness use browser ancestry, not event bubbling.
+    if(isSidePanel||!host.showPopover)return;
+    const modal=[...document.querySelectorAll('dialog:modal')].at(-1);
+    if(modal&&host.parentElement!==modal){modal.append(host);hostInModal=true;}
+    else if(!modal&&hostInModal){document.documentElement.append(host);hostInModal=false;}
+    const parent=[...document.querySelectorAll(':popover-open')].filter(node=>node!==host&&(!modal||modal.contains(node))).at(-1);
+    if(modal||((mode==='inspect'||enteringInspect)&&parent)){
+      if(!host.matches(':popover-open')){
+        host.popover=parent?'auto':'manual';
+        host.showPopover(parent?{source:parent}:{});
+      }
+    }else if(host.hasAttribute('popover')){
+      if(host.matches(':popover-open'))host.hidePopover();
+      host.removeAttribute('popover');
+    }
+  }
+  listen(document,'toggle',event=>{if(event.target!==host)syncPopoverLayer();},{capture:true});
+  listen(document,'close',()=>syncPopoverLayer(),{capture:true});
   function isolateControlEvent(event){
     if(!event.isTrusted)return;
-    const target=root.elementFromPoint(event.clientX,event.clientY);
-    if(!target)return;
-    const EventClass=event instanceof PointerEvent?PointerEvent:MouseEvent;
+    const captured=Number.isInteger(event.pointerId)?[...root.querySelectorAll('header,.resize-handle')].find(node=>node.hasPointerCapture(event.pointerId)):null;
+    const target=captured||(event.type==='click'&&event.detail===0?root.activeElement:null)||root.elementFromPoint(event.clientX,event.clientY)||panel;
+    const EventClass=event instanceof WheelEvent?WheelEvent:event instanceof PointerEvent?PointerEvent:MouseEvent;
     const forwarded=new EventClass(event.type,{
       bubbles:true,cancelable:true,composed:false,view:window,detail:event.detail,
       clientX:event.clientX,clientY:event.clientY,screenX:event.screenX,screenY:event.screenY,
       button:event.button,buttons:event.buttons,ctrlKey:event.ctrlKey,shiftKey:event.shiftKey,
       altKey:event.altKey,metaKey:event.metaKey,pointerId:event.pointerId,pointerType:event.pointerType,
-      isPrimary:event.isPrimary,pressure:event.pressure,width:event.width,height:event.height
+      isPrimary:event.isPrimary,pressure:event.pressure,width:event.width,height:event.height,
+      deltaX:event.deltaX,deltaY:event.deltaY,deltaZ:event.deltaZ,deltaMode:event.deltaMode
     });
     // Keep native focusing/selection on mousedown, but contain UI handlers in the shadow root.
     event.stopImmediatePropagation();
@@ -1016,6 +1038,16 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
     if(!accepted||(['click','dblclick'].includes(event.type)&&!target.closest('select,option')))event.preventDefault();
   }
   let focusedInspectorControl=null;
+  let hoverPoint=null,uiHoverHeld=false;
+  const deferredHoverEvents=[];
+  function releaseUIHover(nextTarget=null){
+    if(uiHoverHeld){uiHoverHeld=false;bridge('release-ui-hover');}
+    for(const item of deferredHoverEvents.splice(0)){
+      if(!item.target.isConnected||item.target.contains?.(nextTarget))continue;
+      const EventClass=item.type.startsWith('pointer')?PointerEvent:MouseEvent;
+      item.target.dispatchEvent(new EventClass(item.type,{bubbles:item.bubbles,relatedTarget:nextTarget}));
+    }
+  }
   const deferredFocusEvents=[];
   function releaseFocusEvents(){
     for(const {target,type,bubbles,relatedTarget}of deferredFocusEvents.splice(0)){
@@ -1023,6 +1055,7 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
     }
   }
   for(const type of ['blur','focusout','focus','focusin'])listen(window,type,event=>{
+    if(type==='focus'||type==='focusin')syncPopoverLayer();
     if(isSidePanel||mode!=='inspect')return;
     if(ownEvent(event)){
       event.stopImmediatePropagation();
@@ -1037,17 +1070,28 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
       event.stopImmediatePropagation();
     }
   },{capture:true});
-  function isolateTypingEvent(event){
-    if(isSidePanel||mode!=='inspect'||!ownEvent(event)||!root.activeElement?.matches('input,textarea,select'))return false;
+  function isolateTypingEvent(event,editableOnly=true){
+    if(isSidePanel||mode!=='inspect'||!ownEvent(event)||!root.activeElement||(editableOnly&&!root.activeElement.matches('input,textarea,select')))return false;
     event.stopImmediatePropagation();
     const accepted=root.activeElement.dispatchEvent(new KeyboardEvent(event.type,{
       key:event.key,code:event.code,location:event.location,repeat:event.repeat,
       ctrlKey:event.ctrlKey,shiftKey:event.shiftKey,altKey:event.altKey,metaKey:event.metaKey,
       bubbles:true,cancelable:true,composed:false
     }));
-    if(!accepted)event.preventDefault();
+    if(!accepted||event.key==='Escape')event.preventDefault();
     return true;
   }
+  for(const type of ['beforeinput','input','change'])listen(window,type,event=>{
+    if(isSidePanel||mode!=='inspect'||!ownEvent(event))return;
+    const target=root.activeElement||focusedInspectorControl;
+    if(!target)return;
+    event.stopImmediatePropagation();
+    const accepted=target.dispatchEvent(new InputEvent(type,{bubbles:event.bubbles,cancelable:event.cancelable,composed:false,data:event.data,inputType:event.inputType,isComposing:event.isComposing}));
+    if(!accepted)event.preventDefault();
+  },{capture:true});
+  listen(window,'wheel',event=>{
+    if(!isSidePanel&&mode==='inspect'&&ownEvent(event))isolateControlEvent(event);
+  },{capture:true,passive:false});
   function target(event) {
     // shortcut: inspect the outer element of Shadow DOM; add internal traversal when needed.
     return event.target instanceof Element && event.target !== host ? event.target : null;
@@ -1065,7 +1109,7 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
     const meta=remote?.snapshot?.edit;if(request.frameId===activeFrameId&&meta?.properties[request.property])openSpacingAt(meta,request.property,point);
   }
   function forwardSpacingPoint(data){
-    if(isTop){spacingEditPoint=data;openRemoteSpacing();}
+    if(isTop){if(data.hover)hoverPoint={x:data.x,y:data.y};else{spacingEditPoint=data;openRemoteSpacing();}}
     else parent.postMessage({designInspectSpacingPoint:true,...data},'*');
   }
   listen(window,'message',event=>{
@@ -1075,7 +1119,7 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
     const r=child.getBoundingClientRect(),sx=r.width/child.offsetWidth,sy=r.height/child.offsetHeight;
     const x=r.left+(child.clientLeft+data.x*child.clientWidth/data.width)*sx,y=r.top+(child.clientTop+data.y*child.clientHeight/data.height)*sy;
     if(x<r.left||x>r.right||y<r.top||y>r.bottom)return;
-    forwardSpacingPoint({id:data.id,x,y,width:innerWidth,height:innerHeight});
+    forwardSpacingPoint({id:data.id,x,y,width:innerWidth,height:innerHeight,hover:data.hover===true});
   });
   function editSpacingBadge(badge,point){
     const property=badge.dataset.spacingEdit;if(!property)return;
@@ -1087,7 +1131,8 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
   function setMode(nextMode, notify = true) {
     if(nextMode==='use' && pinnedHover){pinnedHover=false;bridge('release-hover');}
     holdSpacingBadges=false;mode = nextMode; alt = false; hovered = null;spacingHover=null;
-    if(mode==='use')releaseFocusEvents();
+    if(mode==='use'){releaseFocusEvents();releaseUIHover();}
+    syncPopoverLayer();
     setEyedropper(eyedropper,false);
     const eyedropperButton=root.querySelector('.eyedropper-button');if(eyedropperButton)eyedropperButton.hidden=mode==='use';
     syncInspectButton();syncSettings();
@@ -1122,18 +1167,21 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
     pointerPosition={x:event.clientX,y:event.clientY};holdSpacingBadges=false;
     if(isSidePanel)return;
     if (ownEvent(event)) {
+      if(mode==='inspect')isolateControlEvent(event);
       if(root.elementFromPoint(event.clientX,event.clientY)?.closest('[data-spacing-edit]')){holdSpacingBadges=true;return;}
       const moved=!spacingAnchor || Math.hypot(event.clientX-spacingAnchor.x,event.clientY-spacingAnchor.y)>=2;
       if(moved)spacingAnchor=null;
       spacingHover=null;hovered = null;probe=null;probeSerial++;pipette.hidden=true; return;
     }
+    if(uiHoverHeld||deferredHoverEvents.length)releaseUIHover(event.target);
+    if(event.clientX>=0&&event.clientY>=0&&event.clientX<innerWidth&&event.clientY<innerHeight)forwardSpacingPoint({id:'hover',hover:true,x:event.clientX,y:event.clientY,width:innerWidth,height:innerHeight});
     spacingAnchor=null;
     if(eyedropper){const el=target(event);if(el)forwardProbe({x:event.clientX,y:event.clientY,width:innerWidth,height:innerHeight,candidates:colorCandidates(el)});return;}
     const hit=mode==='inspect' && selected.length===1?spacingTargets.find(({area})=>event.clientX>=area.left&&event.clientX<=area.right&&event.clientY>=area.top&&event.clientY<=area.bottom):null;
     spacingHover=hit?{kind:hit.kind,value:hit.value}:null;hovered = target(event); alt = event.altKey;
     if(mode==='inspect')block(event);
   }, {capture:true});
-  for (const type of ["pointerdown", "pointerup", "pointerout", "pointerleave", "mousedown", "mouseup", "mouseout", "mouseleave", "click", "dblclick", "contextmenu", "auxclick", "touchstart", "touchend", "dragstart"]) {
+  for (const type of ["pointerdown", "pointerup", "pointerout", "pointerleave", "mousedown", "mouseup", "mousemove", "mouseout", "mouseleave", "click", "dblclick", "contextmenu", "auxclick", "touchstart", "touchend", "dragstart"]) {
     listen(window, type, event => {
       // Window listeners cannot see inner nodes in a closed Shadow DOM.
       if((type==='pointerdown' || type==='click') && !ownEvent(event))toggleSettings(false);
@@ -1151,17 +1199,26 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
         const control = root.elementFromPoint(event.clientX, event.clientY)?.closest("[data-mode], [data-eyedropper]");
         if(root.elementFromPoint(event.clientX,event.clientY)?.closest('[data-spacing-kind]')){block(event);return;}
         if (control) {
+          if(type==='pointerdown'&&control.dataset.mode==='inspect')syncPopoverLayer(true);
           if (type === "click") {toggleSettings(false);if(control.dataset.mode)setMode(control.dataset.mode);else setEyedropper(!eyedropper);}
           block(event);
         } else if(mode==='inspect'&&type==='pointerdown'&&root.elementFromPoint(event.clientX,event.clientY)?.closest('button')) {
           block(event);
-        } else if(mode==='inspect'&&!['pointerout','pointerleave','mouseout','mouseleave','touchstart','touchend'].includes(type)) {
+        } else if(mode==='inspect'&&!['touchstart','touchend'].includes(type)) {
           isolateControlEvent(event);
         }
         return;
       }
       if (mode !== "inspect") return;
-      if(['pointerout','pointerleave','mouseout','mouseleave'].includes(type)){if(pinnedHover)block(event);return;}
+      if(type==='mousemove')return;
+      if(['pointerout','pointerleave','mouseout','mouseleave'].includes(type)){
+        if(event.relatedTarget===host||!event.relatedTarget){
+          deferredHoverEvents.push({target:event.target,type,bubbles:event.bubbles});
+          if(!uiHoverHeld){uiHoverHeld=true;bridge('preserve-ui-hover');}
+          block(event);
+        }else if(pinnedHover)block(event);
+        return;
+      }
       if (!eyedropper && type === "click" && !event.altKey) { const el = target(event); if (el) {selected = [el]; claim();} }
       block(event);
     }, {capture:true, passive:false});
@@ -1170,12 +1227,11 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
     if(isolateTypingEvent(event))return;
     const badge=ownEvent(event)&&root.activeElement?.closest('[data-spacing-edit]');if(badge&&(event.key==='Enter'||event.key===' ')){block(event);editSpacingBadge(badge);return;}
     if(ownEvent(event)&&root.activeElement?.matches('input,textarea'))return;
-    if(event.altKey&&event.shiftKey&&event.code==='KeyP'&&!event.ctrlKey&&!event.metaKey){block(event);if(!event.repeat)bridge('toggle-pinned-inspect').then(result=>{if(!abort.signal.aborted&&result?.ok!==false){pinnedHover=!!result?.pinned;setMode(result?.mode||'inspect');}});return;}
     if (mode !== "inspect") return;
     if((event.code==='KeyI' || event.key.toLowerCase()==='i') && !event.ctrlKey && !event.metaKey && !event.altKey){block(event);if(!event.repeat){if(isTop)setEyedropper(!eyedropper);else bridge('eyedropper-toggle');}return;}
     if(event.key==='Escape' && eyedropper){block(event);if(isTop)setEyedropper(false);else bridge('eyedropper-toggle');return;}
     if(eyedropper){if(!ownEvent(event))block(event);return;}
-    if(ownEvent(event)){if(event.key==='Alt'){alt=event.altKey;bridge('modifiers',{alt});}return;}
+    if(ownEvent(event)){if(event.key==='Alt'){alt=event.altKey;bridge('modifiers',{alt});}isolateTypingEvent(event,false);return;}
     if (event.key==='Alt' || alt !== event.altKey) bridge("modifiers", {alt:event.altKey});
     alt = event.altKey;
     if (event.key === "Enter") {
@@ -1188,7 +1244,7 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
   listen(window, "keyup", event => {
     if (mode === "inspect" && (event.key==='Alt' || alt !== event.altKey)) bridge("modifiers", {alt:event.altKey});
     alt = event.altKey;
-    if(isolateTypingEvent(event))return;
+    if(isolateTypingEvent(event,false))return;
     if (mode === "inspect" && !ownEvent(event)) event.stopImmediatePropagation();
   }, {capture:true});
   listen(window,"pointercancel",()=>{for(const b of root.querySelectorAll('[data-pointer-pressed]'))delete b.dataset.pointerPressed;},{capture:true});
@@ -1309,7 +1365,7 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
       if(typeof settings.eyedropper==='boolean')setEyedropper(settings.eyedropper);
       details();respond({ok:true});return;
     }
-    if (message.type === "get-state" && isTop) {respond({mode, unit,view, activeFrameId,eyedropper,reviewContext:{url:location.href,width:innerWidth,height:innerHeight}}); return;}
+    if (message.type === "get-state" && isTop) {respond({mode, unit,view, activeFrameId,eyedropper,hoverPoint,reviewContext:{url:location.href,width:innerWidth,height:innerHeight}}); return;}
     if(message.type==='review-open-spacing'&&isTop&&message.frameId===activeFrameId){spacingEditRequest=message;openRemoteSpacing();return;}
     if(message.type==='review-edit'){applyReview(message.command).then(respond,error=>respond({error:error.message}));return true;}
     if(message.type==='review-updated'&&isTop){reviewUI?.update(message.result);return;}
@@ -1354,6 +1410,8 @@ tree.addEventListener('click',()=>{treeOpen=!treeOpen;update();});update();
   }
   function destroy(notify = true) {
     mode='use';releaseFocusEvents();
+    releaseUIHover();
+    syncPopoverLayer();
     clearTimeout(viewTransitionTimer);
     if(settingsIconUrl)URL.revokeObjectURL(settingsIconUrl);
     reviewUI?.destroy();

@@ -65,11 +65,13 @@ Quick manual check:
 
 The settings menu includes **View → Side panel / Popover**, with Side panel selected by default. Popover floats over the website; Side panel opens the same inspector in Chrome's native column for the current tab. Selection, units, theme, live corrections and Fix notes are shared between the two views. Switching views preserves previews while Chrome adjusts the page viewport; ordinary viewport changes still use separate review contexts. Chrome controls the column's side and width. Requires Chrome 116 or newer.
 
-**Inspect** intercepts page pointer and keyboard actions while leaving scrolling available. Clicking selects an element. The floating panel shows properties for a single selection. Drag its header to move it without resizing the website. Use **Alt+Shift+P** while hovering a page element to pin its CSS `:hover` state and enter Inspect without moving the pointer; this Chrome-only feature uses the debugger permission and applies to the main frame.
+**Inspect** intercepts page pointer and keyboard actions while leaving scrolling available. Clicking selects an element. The floating panel shows properties for a single selection. Drag its header to move it without resizing the website. Hover is preserved automatically when moving from the website into the inspector: mouse-leave events are deferred and CSS `:hover` is pinned through Chrome's debugger API, including iframe targets. Returning to the website, switching to Use, or closing the inspector releases the temporary pin. The debugger session starts when the inspector opens and remains connected until it closes, avoiding viewport changes during edits. Chrome may display its debugger notification while the inspector is open. The previous P shortcut has been removed.
 
 **Use** hides highlights and allows normal website interaction. Open a dropdown or modal, then return to Inspect. Switching modes preserves the selection while its elements remain in the document. The mode controls preserve page focus and intercept their own pointer events before document-level outside-click handlers, so typical click-opened dropdowns stay open.
 
 In Inspect, clicking and typing in Fix notes comments is contained within the inspector. Page blur/focusout events caused by entering the inspector are deferred until returning to Use or closing the inspector, keeping application dropdowns open while adding, updating or deleting comments. `COMMENT_DROPDOWN_TEST=1 node tests/extension.cjs` checks both views, main-page and same/cross-origin iframe selections, multiline input, Escape, saved comments and restored Use behavior.
+
+`INSPECTOR_STATE_TEST=1 node tests/extension.cjs` additionally exercises settings, keyboard navigation, hierarchy, all-properties, property editors, Before/After and Markdown downloads against open application dropdowns. `SITE_POPOVER_TEST=1` checks native HTML popovers; `SITE_DIALOG_TEST=1` checks modal dialogs; `HOVER_UI_TEST=1` checks CSS and mouse-leave hints in both views and in same/cross-origin frames. The inspector joins the native popover stack while inspecting an open popover so its controls are not treated as outside clicks. While a native modal dialog is open, the overlay is hosted inside that dialog and promoted to the top layer so it stays interactive; it returns to the document root when the modal closes.
 
 | Control | Behavior |
 | --- | --- |
@@ -79,7 +81,6 @@ In Inspect, clicking and typing in Fix notes comments is contained within the in
 | Alt + hover | Measure from the single selected element to a different element in the same document. Hovering does not change the selection. |
 | Escape | Clear the active selection. |
 | Use / Inspect | Switch interaction modes across the main page and connected frames. |
-| Alt+Shift+P | Pin the current CSS `:hover` state and switch from Use to Inspect; press again to return to Use. |
 | Units | Choose Auto, px, rem, or em for the panel and measurement labels. |
 | I / eyedropper button | Toggle color sampling in Inspect. Escape exits the tool and keeps the selection. |
 

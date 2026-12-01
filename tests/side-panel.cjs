@@ -8,7 +8,8 @@ let closed;
 const chrome={
   runtime:{getURL:path=>'chrome-extension://test/'+path,onMessage:event,onConnect:event,sendMessage:async()=>null},
   action:{onClicked:event},webNavigation:{onCommitted:event,onDOMContentLoaded:event},debugger:{onDetach:event},
-  tabs:{onRemoved:event,sendMessage:async(tabId,message)=>{messages.push({tabId,message});return {ok:true};}},
+  tabs:{onRemoved:event,sendMessage:async(tabId,message)=>{messages.push({tabId,message});return message.type==='get-state'?{view:'side-panel'}:{ok:true};}},
+  webNavigation:{onCommitted:event,onDOMContentLoaded:event,getAllFrames:async()=>[{frameId:0}]},
   sidePanel:{setOptions:async()=>{},open:async options=>{opened.push(options);},close:async()=>{},onClosed:{addListener:fn=>{closed=fn;}}}
 };
 const context=vm.createContext({chrome,importScripts(){},designInspectReview:{createStore:()=>({})},console,URL});
@@ -26,8 +27,8 @@ const handle=(message,sender)=>context.handle(message,sender);
   await handle({type:'panel-settings',tabId:99,settings:{unit:'px'}},sender);
   await handle({type:'review-change',tabId:12,event:{}},sender);
   assert.equal(messages.length,count,'Reject mismatched tabs and page-only operations');
-  closed({tabId:12});
-  assert.equal(messages.at(-1).message.view,'popover','Native close restores the page UI');
+  await closed({tabId:12});
+  assert(messages.some(({message})=>message.type==='destroy'),'Native close destroys the inspector');
   await handle({type:'set-view',view:'popover',tabId:12},sender);
   assert.equal(messages.at(-1).message.view,'popover','Switching back restores the existing controller');
   console.log('PASS: side panel gesture, tab routing, sender restrictions and native close');

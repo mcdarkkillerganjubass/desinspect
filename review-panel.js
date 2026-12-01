@@ -116,7 +116,7 @@
     }
     function download(reviewDocument,text){
       const url=URL.createObjectURL(new Blob([text||model.markdown(reviewDocument)],{type:'text/markdown;charset=utf-8'}));
-      try{const a=document.createElement('a');a.href=url;a.download=`design-review-${reviewDocument.id}.md`;shadow.append(a);a.click();a.remove();}finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
+      try{const a=document.createElement('a');a.href=url;a.download=`design-review-${reviewDocument.id}.md`;shadow.append(a);a.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,composed:false}));a.remove();}finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
     }
     async function operation(action,payload){
       if(busy)return;busy=true;

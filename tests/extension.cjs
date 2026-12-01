@@ -149,7 +149,7 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
   assert.equal(await control(a=>a.class==='panel','return getComputedStyle(this).lineHeight'),'15.6px','120 percent line height');
   assert.equal(await control(a=>a.class==='panel',"return getComputedStyle(this).fontFamily.includes('Design Inspect Inter')"),true);
   assert.equal(await control(a=>a.class==='panel',"return [...this.querySelectorAll('*')].every(node=>parseFloat(getComputedStyle(node).fontSize)>=11)"),true,'No content below 11px');
-  if(process.env.COMMENT_DROPDOWN_TEST) {
+  if(process.env.COMMENT_DROPDOWN_TEST||process.env.INSPECTOR_STATE_TEST||process.env.SITE_POPOVER_TEST||process.env.SITE_DIALOG_TEST) {
     const site=page;sitePage=site;
     const contexts=[['main',undefined],['same',await frameContext('same')],['cross',await frameContext('cross')]];
     const clickControl=async selector=>{
@@ -171,12 +171,13 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
       if(await worker.eval(`state(${tabId}).then(s=>s.mode!=='use')`))await mode('use');
       await site.call('Page.bringToFront');
       await site.eval(`{
-      const trigger=document.querySelector('#${frameName==='main'?'main':'inside'}'),menu=document.createElement('div');menu.id=${JSON.stringify(dropdownId)};menu.textContent='Dropdown option';menu.style.cssText='position:fixed;left:20px;top:70px;padding:20px;background:white';menu.hidden=true;document.body.append(menu);
+      const trigger=document.querySelector('#${frameName==='main'?'main':'inside'}'),menu=document.createElement('${process.env.SITE_DIALOG_TEST?'dialog':'div'}');menu.id=${JSON.stringify(dropdownId)};menu.textContent='Dropdown option';menu.style.cssText='position:fixed;left:20px;top:70px;padding:20px;background:white';menu.hidden=true;document.body.append(menu);
       window.dropdownEvents=[];
-      trigger.onclick=()=>{trigger.focus();menu.hidden=false;};
+      ${process.env.SITE_POPOVER_TEST?"menu.setAttribute('popover','auto');menu.style.margin='0';":''}
+      trigger.onclick=()=>{trigger.focus();menu.hidden=false;${process.env.SITE_POPOVER_TEST?'menu.showPopover();':''}${process.env.SITE_DIALOG_TEST?'menu.showModal();menu.hidden=false;':''}};
       document.addEventListener('pointerdown',e=>{if(e.target!==trigger&&!menu.contains(e.target)){dropdownEvents.push('outside pointerdown');menu.hidden=true;}},true);
       document.addEventListener('click',e=>{if(e.target!==trigger&&!menu.contains(e.target)){dropdownEvents.push('outside click');menu.hidden=true;}},true);
-      trigger.addEventListener('blur',()=>{dropdownEvents.push('trigger blur');menu.hidden=true;});
+      ${process.env.SITE_DIALOG_TEST?'menu':'trigger'}.addEventListener('blur',()=>{dropdownEvents.push('trigger blur');menu.hidden=true;});
       window.addEventListener('blur',()=>{dropdownEvents.push('window blur');menu.hidden=true;});
       document.addEventListener('keydown',e=>{if(e.key==='Escape'){dropdownEvents.push('Escape');menu.hidden=true;}},true);
       trigger.click();
@@ -189,8 +190,34 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
     },'Dropdown selected: '+view+'/'+frameName);
     await control(a=>a.class==='panel',"this.style.height='90vh';this.querySelector('.review-comment textarea').scrollIntoView({block:'center'})");
     await clickControl(a=>a['aria-label']==='Comment for fix note');
-    const checkOpen=async()=>assert.equal(await site.eval(`document.getElementById(${JSON.stringify(dropdownId)}).hidden`,context),false,view+'/'+frameName+': '+await site.eval('JSON.stringify(dropdownEvents)',context));
+    const checkOpen=async()=>assert.equal(await site.eval(`(()=>{const el=document.getElementById(${JSON.stringify(dropdownId)});return el.hidden||(el.hasAttribute('popover')&&!el.matches(':popover-open'))||(el instanceof HTMLDialogElement&&!el.open);})()`,context),false,view+'/'+frameName+': '+await site.eval('JSON.stringify(dropdownEvents)',context));
     await checkOpen();
+    if(process.env.INSPECTOR_STATE_TEST){
+      await clickControl(a=>a.class?.split(' ').includes('settings-button'));
+      await control(a=>a.class?.split(' ').includes('settings-button'),'this.focus()');
+      await page.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      await page.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      await checkOpen();
+      for(const choice of ['px','rem','em','auto']){await clickControl(a=>a['data-unit']===choice);await checkOpen();}
+      for(const theme of ['dark','light','system']){await clickControl(a=>a['data-theme-choice']===theme);await checkOpen();}
+      await clickControl(a=>a.class?.split(' ').includes('settings-button'));
+      await clickControl(a=>a.class?.split(' ').includes('element-tree-toggle'));await checkOpen();
+      await clickControl(a=>a.class?.split(' ').includes('element-tree-toggle'));
+      await clickControl(a=>a.class?.split(' ').includes('all-properties'));await checkOpen();
+      await clickControl(a=>a['data-edit-property']==='position');
+      await until(()=>control(a=>a.class?.split(' ').includes('review-editor'),"return !this.hidden&&!!this.querySelector('select')"),'Native select editor opens');
+      await control(a=>a.class?.split(' ').includes('review-editor'),"const input=this.querySelector('select');input.value='relative';input.dispatchEvent(new Event('change',{bubbles:true,composed:true}));");await checkOpen();
+      await page.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      await page.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      await checkOpen();
+      await clickControl(a=>a['data-edit-property']==='color');
+      await until(()=>control(a=>a.class?.split(' ').includes('review-editor'),"return !this.hidden&&!!this.querySelector('input')"),'Value editor opens');
+      await page.call('Input.insertText',{text:'red'});await checkOpen();
+      await page.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      await page.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+      await checkOpen();
+      await clickControl(a=>a['aria-label']==='Comment for fix note');
+    }
     const comment=view+'/'+frameName+'\nDraft';
     await page.call('Input.insertText',{text:view+'/'+frameName});
     await page.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'});
@@ -206,6 +233,16 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
     await page.call('Input.insertText',{text:comment+' updated'});
     await clickControl(a=>a.class?.split(' ').includes('review-comment-save'));
     await until(async()=>(await saved()).document?.records.some(r=>r.comment===comment+' updated'),'Comment updated');await checkOpen();
+    if(process.env.INSPECTOR_STATE_TEST){
+      await clickControl(a=>a.class?.split(' ').includes('review-compare'));await checkOpen();
+      await clickControl(a=>a.class?.split(' ').includes('review-compare'));await checkOpen();
+      await page.call('Page.setDownloadBehavior',{behavior:'allow',downloadPath:sandbox});
+      const id=(await saved()).document.id;
+      await clickControl(a=>a.class?.split(' ').includes('review-more'));
+      await clickNoteMenu('Download');
+      await until(()=>{const path=join(sandbox,'design-review-'+id+'.md');return existsSync(path)&&readFileSync(path,'utf8').includes(view+'/'+frameName);},'Note downloaded');
+      await checkOpen();
+    }
     await clickControl(a=>a.class?.split(' ').includes('review-comment-delete'));
     await until(async()=>!(await saved()).document?.records.some(r=>r.comment===comment+' updated'),'Comment deleted');await checkOpen();
     await mode('use');
@@ -275,10 +312,11 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
     await site.call('Input.dispatchMouseEvent',{type:'mousePressed',...reopen,button:'left',clickCount:1});
     await site.call('Input.dispatchMouseEvent',{type:'mouseReleased',...reopen,button:'left',clickCount:1});
     await until(()=>worker.eval(`state(${tabId}).then(s=>s?.view==='side-panel')`),'Reopen side panel');
+    await until(()=>worker.eval(`panelConnections.has(${tabId})`),'Reopened panel is connected');
     if(await worker.eval('Boolean(chrome.sidePanel.close)')){
       await worker.eval(`chrome.sidePanel.close({tabId:${tabId}})`);
-      await until(()=>worker.eval(`state(${tabId}).then(s=>s?.view==='popover')`),'Native close restores popover');
-    }
+    }else await worker.eval(`chrome.sidePanel.setOptions({tabId:${tabId},enabled:false})`);
+    await until(()=>site.eval("!document.querySelector('design-inspect-overlay')"),'Native close destroys inspector');
     console.log('PASS: native side panel, full-height layout, selection, unit/theme/mode sync, live property editing, Fix notes and return to popover');return;
   }
   if(process.env.NOTES_TEST) {
@@ -392,16 +430,15 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
       if(property==='row-gap'){await page.eval("document.querySelector('#spacing-edit-target').style.flexDirection='column'");await until(()=>control(a=>a.class==='panel',"return this.getRootNode().querySelector('svg.measurements .spacing-gap')?.getBBox().height===24"),'Column flex gap geometry refreshed');}
       const point=await page.eval(`(()=>{const el=document.querySelector('#spacing-edit-target'),r=el.getBoundingClientRect(),s=getComputedStyle(el);return ${JSON.stringify(property)}==='margin-left'?{x:r.left+r.width/2,y:r.top-6}:${JSON.stringify(property)}==='padding-left'?{x:r.left+8,y:r.top+r.height/2}:${JSON.stringify(property)}==='row-gap'?{x:r.left+parseFloat(s.paddingLeft)+20,y:r.top+parseFloat(s.paddingTop)+60+parseFloat(s.rowGap)/2}:{x:r.left+parseFloat(s.paddingLeft)+60+parseFloat(s.columnGap)/2,y:r.top+parseFloat(s.paddingTop)+20}})()`);
       await page.call('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
-      await until(async()=>{try{return await control(a=>a['data-spacing-edit']===property&&a.role==='button','return !!this.getBoundingClientRect().width')}catch{return false}},'Clickable '+property+' badge');
-      const badge=await control(a=>a['data-spacing-edit']===property&&a.role==='button','const r=this.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}');
+      const badge=await until(()=>control(a=>a.class==='panel',`const badge=this.getRootNode().querySelector('[data-spacing-edit="${property}"][role="button"]'),r=badge?.getBoundingClientRect();return r?.width?{x:r.x+r.width/2,y:r.y+r.height/2}:null`),'Clickable '+property+' badge');
       await page.call('Input.dispatchMouseEvent',{type:'mouseMoved',...badge});
       await page.call('Input.dispatchMouseEvent',{type:'mousePressed',...badge,button:'left',clickCount:1});
       await page.call('Input.dispatchMouseEvent',{type:'mouseReleased',...badge,button:'left',clickCount:1});
-      await until(()=>control(a=>a.class?.split(' ').includes('review-editor'),`return !this.hidden&&this.querySelector('input')?.getAttribute('aria-label')===${JSON.stringify('CSS value for '+property)}`),'Badge opens correct editor: '+property);
+      await until(()=>control(a=>a.class?.split(' ').includes('review-editor'),`return !this.hidden&&this.querySelector('input')?.getAttribute('aria-label')===${JSON.stringify('CSS value for '+property)}`),'Badge opens correct editor: '+property).catch(async error=>{console.error(await control(a=>a.class==='panel',`const root=this.getRootNode(),el=root.querySelector('.review-editor');return {point:${JSON.stringify(badge)},hit:root.elementFromPoint(${badge.x},${badge.y})?.outerHTML,hidden:el.hidden,label:el.querySelector('input')?.getAttribute('aria-label')}`));throw error;});
       assert(await control(a=>a.class?.split(' ').includes('review-editor'),`const r=this.getBoundingClientRect();return Math.abs(r.left-Math.max(8,Math.min(${badge.x},innerWidth-r.width-8)))<1&&Math.abs(r.top-(${badge.y}+4))<1`),'Editor anchors to numeric badge click');
       await control(a=>a.class?.split(' ').includes('review-editor'),`this.querySelector('input').value=${JSON.stringify(value)};this.requestSubmit()`);
       await until(()=>control(a=>a.class?.split(' ').includes('review-editor'),'return this.hidden'),'Spacing edit committed');
-      await until(async()=>await page.eval(`getComputedStyle(document.querySelector('#spacing-edit-target')).${computed}`)===value,'Badge edit preview');
+      await until(async()=>await page.eval(`getComputedStyle(document.querySelector('#spacing-edit-target')).${computed}`)===value,'Badge edit preview').catch(async error=>{console.error({property,value,actual:await page.eval(`getComputedStyle(document.querySelector('#spacing-edit-target')).${computed}`),editor:await control(a=>a.class==='panel',"const el=this.getRootNode().querySelector('.review-editor');return {hidden:el.hidden,error:el.querySelector('[role=alert]')?.textContent}"),saved:await state()});throw error;});
       assert((await state()).document.records.some(r=>r.parameters[property]?.target.expression===value),'Badge edit is recorded');
       assert(await control(a=>a.class==='panel',"return this.querySelector('.name').textContent.includes('spacing-edit-target')"),'Badge click preserves selected element');
     }
@@ -778,6 +815,43 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
     await control(a=>a['data-unit']==='rem',"this.click()");
     assert.equal(await control(fontChain,`return this.getAttribute('aria-expanded')`),'true','Unit update keeps chain open');
     console.log('PASS: padding tooltip, original typography token, independent chain/eye, NBSP arrows, live/unit updates, cycles, frames and grouped typography');return;
+  }
+  if(process.env.HOVER_UI_TEST){
+    await worker.eval("globalThis.hoverDiagnostic=[];console.debug=(...args)=>hoverDiagnostic.push(args.join(' '))");
+    const site=page;sitePage=site;
+    const contexts=[['main',undefined],['same',await frameContext('same')],['cross',await frameContext('cross')]];
+    for(const view of ['popover','side-panel']){
+    if(view==='side-panel'){
+      await control(a=>a.class?.split(' ').includes('settings-button'),'this.click()');
+      const point=await control(a=>a['data-view']==='side-panel',"const r=this.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}");
+      await page.call('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1});await page.call('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'left',clickCount:1});
+      const target=await until(async()=>(await targets()).find(t=>t.url.includes('/sidepanel.html?tabId='+tabId)),'Hover side panel');
+      sidePage=await CDP.connect(target.webSocketDebuggerUrl);page=sidePage;await page.call('DOM.enable');await page.call('Runtime.enable');await delay(500);
+    }
+    for(const [frameName,context]of contexts){
+    if(await worker.eval(`state(${tabId}).then(s=>s.mode==='use')`))await mode('inspect');
+    await delay(50);
+    await site.eval(`{
+      const style=document.createElement('style');style.textContent='#hover-owner{position:fixed;left:20px;top:20px;width:150px;height:80px}#hover-hint{display:none;position:absolute;top:80px;width:150px;height:30px}#hover-owner:hover #hover-hint{display:block}';document.head.append(style);
+      const owner=document.createElement('div');owner.id='hover-owner';owner.textContent='Hover';const hint=document.createElement('div');hint.id='hover-hint';hint.textContent='Hint';owner.append(hint);document.body.append(owner);owner.onmouseenter=()=>hint.hidden=false;owner.onmouseleave=()=>hint.hidden=true;
+    }`,context);
+    const offset=frameName==='main'?{x:0,y:0}:await site.eval(`(()=>{const f=document.querySelector('#${frameName}'),r=f.getBoundingClientRect();return {x:r.left+f.clientLeft,y:r.top+f.clientTop}})()`);
+    await site.call('Input.dispatchMouseEvent',{type:'mouseMoved',x:50+offset.x,y:50+offset.y});
+    await site.eval("document.querySelector('#hover-owner').click()",context);
+    assert(await site.eval("document.querySelector('#hover-hint').getBoundingClientRect().width>0",context),'Hint opens: '+view+'/'+frameName);
+    const point=await control(a=>a.class?.split(' ').includes('settings-button'),"const r=this.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}");
+    if(view==='side-panel')await site.call('Input.dispatchMouseEvent',{type:'mouseMoved',x:await site.eval('innerWidth+20'),y:50});
+    await page.call('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+    await until(()=>site.eval("document.querySelector('#hover-hint').getBoundingClientRect().width>0",context),'CSS and event hint remains open over inspector: '+view+'/'+frameName).catch(async error=>{console.error(await worker.eval(`({pins:[...hoverPins.entries()],messages:hoverDiagnostic})`));throw error;});
+    assert(await site.eval("!document.querySelector('#hover-hint').hidden",context),'Mouseleave did not close hint');
+    await mode('use');
+    await until(()=>site.eval("document.querySelector('#hover-hint').getBoundingClientRect().width===0",context),'Use releases hover hint');
+    await site.eval("document.querySelector('#hover-owner').remove()",context);
+    }
+    }
+    await site.eval("window.dispatchEvent(new KeyboardEvent('keydown',{key:'P',code:'KeyP',altKey:true,shiftKey:true,bubbles:true}));window.dispatchEvent(new KeyboardEvent('keydown',{key:'P',code:'KeyP',altKey:true,metaKey:true,bubbles:true}))");
+    assert.equal(await worker.eval(`state(${tabId}).then(s=>s.mode)`),'use','Removed P shortcuts do not enter Inspect');
+    console.log('PASS: CSS hover and JS mouseleave hints survive inspector interaction and release in Use');return;
   }
   if(process.env.HOVER_TEST) {
     await page.eval(`{
