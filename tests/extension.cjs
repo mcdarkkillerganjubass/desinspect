@@ -105,7 +105,7 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
     for(const candidate of (await targets()).filter(t=>t.type==='service_worker'&&t.url.startsWith('chrome-extension://')&&t.url.endsWith('/background.js'))){
       const connection=await CDP.connect(candidate.webSocketDebuggerUrl);
       await connection.call('Runtime.enable');
-      try{if(await connection.eval("globalThis.chrome?.runtime?.getManifest?.()?.name==='Design Inspect'"))return candidate;}finally{connection.close();}
+      try{if(await connection.eval("globalThis.chrome?.runtime?.getManifest?.()?.name==='/desinpect'"))return candidate;}finally{connection.close();}
     }
   },'Design Inspect extension worker');
   worker=await CDP.connect(target.webSocketDebuggerUrl);
