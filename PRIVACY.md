@@ -1,8 +1,8 @@
-# Privacy Policy for /desinpect
+# Privacy Policy for /desinspect
 
 Last updated: December 1, 2026
 
-/desinpect is a Chrome extension for inspecting the visual design and CSS of web pages, previewing design corrections, and creating Fix notes.
+/desinspect is a Chrome extension for inspecting the visual design and CSS of web pages, previewing design corrections, and creating Fix notes.
 
 ## Information the extension handles
 

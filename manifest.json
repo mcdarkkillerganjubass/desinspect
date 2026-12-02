@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "minimum_chrome_version": "116",
-  "name": "/desinpect",
+  "name": "/desinspect",
   "version": "0.3.0",
   "description": "Inspect live page geometry and computed CSS with Figma-like shortcuts.",
   "permissions": [
