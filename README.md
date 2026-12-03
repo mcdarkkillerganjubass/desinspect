@@ -1,14 +1,18 @@
 # Design Inspect
 
-A local Chrome extension for designers checking a live website. Select DOM elements, inspect CSS and spacing, and hold Alt to measure distances with Figma-like controls.
+A Chrome extension for designers checking a live website. Select DOM elements, inspect CSS and spacing, and hold Alt to measure distances with Figma-like controls.
 
-The extension runs directly from this folder. No build step, dependencies, server, or Chrome Web Store publication is required.
+## Install from Chrome Web Store
+
+[Add /desinspect to Chrome](https://chromewebstore.google.com/detail/desinspect/ahnejhceofdpilkhijpahkppoomgnpjg). This is the recommended option for regular use and does not require Developer mode.
 
 [Design tokens and theme palette](DESIGN_TOKENS.md) document the shared semantic styles for Light, Dark and System.
 
 The [OpenSpec baseline](openspec/README.md) documents the app's current capabilities as requirements and scenarios. Validate it with `openspec validate --specs --strict --no-interactive`.
 
-## Install locally
+## Manual installation for development and testing
+
+Load the extension from a ZIP or a local checkout. No build step, dependencies, or server is required.
 
 ### Download from GitHub
 
@@ -16,16 +20,16 @@ The [OpenSpec baseline](openspec/README.md) documents the app's current capabili
 2. Extract the ZIP archive. Keep the extracted folder somewhere convenient; Chrome loads the extension from that folder.
 3. In Chrome, open `chrome://extensions` and enable **Developer mode**.
 4. Click **Load unpacked** and select the extracted `desinspect` folder containing `manifest.json`.
-5. Pin **Design Inspect** from Chrome's extensions menu, then click its icon on a regular website.
+5. Pin **/desinspect** from Chrome's extensions menu, then click its icon on a regular website.
 
-Chrome runs the extension directly from the selected folder. It is not installed through the Chrome Web Store, so after downloading updated code, extract it and select the new folder in **Load unpacked** (or point the existing extension to the updated folder).
+Chrome runs the unpacked copy directly from the selected folder. To test newer code, extract the updated ZIP and select its folder in **Load unpacked**.
 
 ### Load from a local checkout
 
 1. Open `chrome://extensions` in Chrome.
 2. Enable **Developer mode**.
 3. Click **Load unpacked** and select this folder, containing `manifest.json`.
-4. Pin **Design Inspect** from Chrome's extensions menu.
+4. Pin **/desinspect** from Chrome's extensions menu.
 5. Open a regular website and click the extension icon.
 
 Click the icon again, or the panel's close button, to remove the inspector from the page and its connected frames.
