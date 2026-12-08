@@ -33,7 +33,7 @@ The panel SHALL show width and height in one two-column table without a visible 
 - **AND** no separate Size on screen or CSS size heading is displayed
 
 ### Requirement: Variable expression and computed value
-For available var-based declarations, the panel SHALL show compact names, hiding `var(...)` and `--` while preserving prefixes such as `tui-`. The main label SHALL retain the original authored variable or expression. Resolvable aliases SHALL expose their expansion chain through a separate disclosure control, preserving calculations and the context where each custom property was defined. Cyclic or unavailable definitions SHALL retain their original reference. Computed-value descriptions SHALL be collapsed by default and revealed with an eye button. Full original expressions SHALL remain available in tooltips; compact labels SHALL preserve the meaning of fallbacks and calculations.
+For available var-based declarations, the panel SHALL show compact names, hiding `var(...)` and `--` while preserving prefixes such as `tui-`. The main label SHALL retain the original authored variable or expression. Resolvable aliases SHALL expose their expansion chain through the computed-value eye control, preserving calculations and the context where each custom property was defined. Cyclic or unavailable definitions SHALL retain their original reference. Computed-value descriptions SHALL be collapsed by default and revealed with an eye button. Full original expressions SHALL remain available in tooltips; compact labels SHALL preserve the meaning of fallbacks and calculations.
 
 #### Scenario: Spacing variable
 - **WHEN** a selected property's available source is `var(--space-4)` and its computed value is `24px`
@@ -208,12 +208,12 @@ The view preference SHALL persist across selections within the current inspector
 - **THEN** the normal applicability rules are restored
 
 ### Requirement: Optional variable-chain disclosure
-A value with resolvable alias steps SHALL have a separate chain-icon button next to the computed-value eye, using the same size and visual style. The chain SHALL be collapsed by default. Activating this button SHALL reveal the original reference followed by intermediate expressions through terminal variable references, joined by right arrows with a nonbreaking space (U+00A0) after each arrow. The chain SHALL NOT replace the main label or its original-variable copy behavior. Literal computed values SHALL remain under the eye rather than being appended to the chain.
+A variable value SHALL have one eye button that controls both its computed-value descriptions and any resolvable alias chain. The chain SHALL be collapsed by default. Activating this button SHALL reveal the original reference followed by intermediate expressions through terminal variable references, joined by right arrows with a nonbreaking space (U+00A0) after each arrow. The chain SHALL NOT replace the main label or its original-variable copy behavior. Literal computed values SHALL remain under the eye rather than being appended to the chain.
 
-Chain and computed-value disclosures SHALL be independent. Each control SHALL expose its own accessible name, expanded state and associated content. Chain disclosure SHALL persist across live refreshes and unit updates, reset on a new selection, and work for connected-frame snapshots and grouped typography. Values with no resolvable alias steps, including unavailable or cyclic chains, SHALL NOT show a chain button.
+The eye SHALL reveal and hide the chain and computed-value descriptions together, exposing one accessible name, expanded state and references to both content blocks. Chain disclosure SHALL persist across live refreshes and unit updates, reset on a new selection, and work for connected-frame snapshots and grouped typography. Values with no resolvable alias steps, including unavailable or cyclic chains, SHALL NOT show a chain button.
 
 #### Scenario: Inspect an alias calculation
 - **WHEN** padding uses var(--control), control uses calc(var(--alias) * var(--scale)), and alias uses var(--base)
 - **THEN** the main label remains control and copies --control
-- **AND** the chain control reveals control → calc(alias * scale) → calc(base * scale)
-- **AND** the independent eye reveals the browser-computed padding value
+- **AND** the eye reveals control → calc(alias * scale) → calc(base * scale) together with the browser-computed padding value
+- **AND** activating the eye again hides both blocks

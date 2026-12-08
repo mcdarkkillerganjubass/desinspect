@@ -7,10 +7,10 @@ assert.deepEqual(counts(doc),{parameters:1,comments:0});assert.equal(doc.records
 doc=update(doc,{...event,kind:'comment',comment:'Use standard size.\nKeep | aligned.'},40);
 doc=update(doc,{...event,remove:true},41);assert.deepEqual(counts(doc),{parameters:0,comments:1});
 doc=update(doc,{...event,target:{expression:'var(--same-size)',computed:'16px'}},42);assert.equal(counts(doc).parameters,1);
-doc=update(doc,{...event,context:{...event.context,width:390}},43);assert.equal(counts(doc).parameters,2);
-doc=update(doc,{...event,context:{...event.context,url:'https://example.com/b'}},44);assert.equal(doc.records.length,3);
-doc=update(doc,{...event,context:{...event.context,instance:'reloaded'}},45);assert.equal(doc.records.length,4);
-const md=markdown(doc);assert(md.includes('var(--small)'));assert(md.includes('var(--same-size)'));assert(md.includes('Save \\| \\`now\\`'));assert(md.includes('Keep \\| aligned.'));assert(md.includes('selected element'));
+doc=update(doc,{...event,context:{...event.context,width:390}},43);assert.equal(counts(doc).parameters,1);
+doc=update(doc,{...event,context:{...event.context,url:'https://example.com/b'}},44);assert.equal(doc.records.length,2);
+doc=update(doc,{...event,context:{...event.context,instance:'reloaded'}},45);assert.equal(doc.records.length,2);
+const md=markdown(doc);assert(md.includes('var(--small)'));assert(md.includes('20px'));assert(!md.includes('var(--same-size)'));assert(md.includes('Save \\| \\`now\\`'));assert(md.includes('Keep \\| aligned.'));assert(md.includes('selected element'));
 const variableReport=markdown(update(create('variable',1),{...event,target:{expression:'calc(var(--spacing-large, 12px) * 2)',computed:'48px'}},2));
 assert(variableReport.includes('calc(var(--spacing-large, 12px) \\* 2)'), 'Report preserves the entered variable expression');
 assert(!variableReport.includes('48px'), 'Report must not substitute or duplicate a variable target with its computed result');

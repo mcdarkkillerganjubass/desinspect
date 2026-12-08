@@ -45,13 +45,20 @@
           const current=entries(el.style,key);
           if(JSON.stringify(current)!==s.expected){
             const expected=JSON.parse(s.expected),expectedByName=new Map(expected.map(entry=>[entry[0],JSON.stringify(entry)]));
-            const external=current.filter(entry=>expectedByName.get(entry[0])!==JSON.stringify(entry));
+            const external=current.filter(entry=>{
+              if(expectedByName.get(entry[0])===JSON.stringify(entry))return false;
+              const owned=s.targets.get(entry[0])?.get(active);
+              if(owned){const parser=document.createElement('span').style;parser.setProperty(entry[0],owned.expression);if(entry[1]===parser.getPropertyValue(entry[0])&&entry[2]==='important')return false;}
+              return true;
+            });
             const removed=expected.filter(([p])=>!current.some(([name])=>name===p));
             for(const [p]of current)el.style.removeProperty(p);
             for(const [p,v,priority]of s.base)el.style.setProperty(p,v,priority);
-            for(const [p]of removed)el.style.removeProperty(p);
+            const fallback=['padding','margin'].includes(key)?sides.map(side=>[key+'-'+side,document.defaultView.getComputedStyle(el).getPropertyValue(key+'-'+side)]):[];
+            for(const [p]of removed)if(!current.length||p!==key)el.style.removeProperty(p);
             for(const [p,v,priority]of external)el.style.setProperty(p,v,priority);
-            s.targets.clear();s.lost=true;lost=true;continue;
+            for(const [p,v]of fallback)if(!el.style.getPropertyValue(p))el.style.setProperty(p,v);
+            s.targets.clear();s.base=entries(el.style,key);s.expected=JSON.stringify(s.base);s.lost=false;lost=true;continue;
           }
           for(const [p]of entries(el.style,key))el.style.removeProperty(p);
           for(const [p,v,priority]of s.base)el.style.setProperty(p,v,priority);
@@ -117,12 +124,48 @@
       if(value&&/var\(/.test(value))return {value,declaration:'font',element:el,style:group.base};
     }
     function reset(el,p){const previous=target(el,p);for(const item of previous?.autoStyles||[])if(target(el,item.property)?.automaticFor===p)reset(el,item.property);if(p.startsWith('@')){attributes.get(el)?.get(p.slice(1))?.contexts.delete(active);render();return;}state(el,p).targets.get(p)?.delete(active);render();}
+    function restore(records,context,readSource){
+      const pending=[],latest=new Map();
+      for(const record of [...records].sort((a,b)=>(a.updatedAt||0)-(b.updatedAt||0))){
+        if(record.context.url!==context.url||record.context.frameUrl!==context.frameUrl)continue;
+        const selector=record.identity.selector||record.identity.domPath;if(!selector)continue;
+        if(!latest.has(selector))latest.set(selector,{identity:record.identity,parameters:{}});
+        Object.assign(latest.get(selector).parameters,record.parameters);
+        latest.get(selector).identity=record.identity;
+      }
+      for(const [selector,{identity,parameters}]of latest){
+        let matches;try{matches=document.querySelectorAll(selector);}catch{lost=true;continue;}
+        if(!matches.length){pending.push(...records.filter(record=>(record.identity.selector||record.identity.domPath)===selector));continue;}
+        const el=matches[0];
+        if(matches.length!==1||el.localName!==identity.tag||(identity.text&&el.textContent.trim().slice(0,200)!==identity.text)){lost=true;continue;}
+        const compatible=[];
+        for(const [p,value]of Object.entries(parameters)){
+          try{
+            const original=value.original;
+            if(p.startsWith('@')){if(el.getAttribute(p.slice(1))!==original.computed){lost=true;continue;}}
+            else {
+              if(!properties.includes(p)||!document.defaultView.CSS.supports(p,value.target.expression)){lost=true;continue;}
+              const source=readSource(el,p);
+              if(original.sourceExpression!==undefined?source?.value!==original.sourceExpression:document.defaultView.getComputedStyle(el).getPropertyValue(p)!==original.computed){lost=true;continue;}
+            }
+            compatible.push([p,value]);
+          }catch{lost=true;}
+        }
+        // Validate every baseline before applying shorthands or their dependent longhands.
+        for(const [p,value]of compatible.sort((a,b)=>a[0].split('-').length-b[0].split('-').length))try{
+          const prepared=prepare(el,p,value.target.expression,readSource);prepared.original=value.original;
+          if(value.automaticFor)prepared.automaticFor=value.automaticFor;
+          commit(el,p,prepared);
+        }catch{lost=true;}
+      }
+      return pending;
+    }
     function clear(){after=false;render();elements.clear();attributes.clear();after=true;lost=false;}
     function count(){
       if([...attributes].some(([el,values])=>!el.isConnected||[...values].some(([name,s])=>el.getAttribute(name)!==s.expected))||[...elements].some(([el,groups])=>!el.isConnected||[...groups].some(([key,s])=>!s.lost&&JSON.stringify(entries(el.style,key))!==s.expected)))render();
       let n=0;for(const values of attributes.values())for(const s of values.values())if(s.contexts.has(active))n++;for(const groups of elements.values())for(const s of groups.values())if(!s.lost)for(const contexts of s.targets.values())if(contexts.has(active))n++;return n;
     }
-    return {setContext,compare,target,prepare,commit,reset,clear,count,fontSource,preview,get lost(){return lost;}};
+    return {setContext,compare,target,prepare,commit,reset,clear,count,fontSource,preview,restore,get lost(){return lost;}};
   }
   const api={create,properties};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.designInspectOverrides=api;

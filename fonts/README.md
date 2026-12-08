@@ -1,26 +1,26 @@
-# Inter
+# IBM Plex Mono
 
-Inter Variable is bundled unmodified from the official [rsms/inter repository](https://github.com/rsms/inter).
+IBM Plex Mono is bundled unmodified from the official [Google Fonts repository](https://github.com/google/fonts/tree/main/ofl/ibmplexmono).
 
-- Source: https://raw.githubusercontent.com/rsms/inter/master/docs/font-files/InterVariable.woff2
-- Downloaded: 2026-11-25
-- SHA-256: `693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3`
-- License: [SIL Open Font License 1.1](LICENSE.txt)
+- Files: `IBMPlexMono-Regular.ttf` (400), `IBMPlexMono-Medium.ttf` (500), `IBMPlexMono-Bold.ttf` (700).
+- License: SIL Open Font License 1.1, bundled in `IBMPlexMono-OFL.txt`.
+- Includes Latin and Cyrillic. Replaces Inter and Google Sans Code throughout the interface, tables, values, overlays and tooltips.
+- Loaded through the extension service worker as “Design Inspect IBM Plex Mono” to isolate it from website fonts and font policies. No runtime network requests.
+- Existing sizes, weights and line heights remain in the semantic typography tokens.
 
-The inspector uses the browser-local family alias “Design Inspect Inter” to avoid changing the host site's font selection. The service worker reads the packaged font and sends its binary data to the main-page inspector; no runtime CDN request or web-accessible font resource is needed.
+# IBM Plex Serif
 
+IBM Plex Serif Regular and Medium are bundled unmodified from the official [Google Fonts repository](https://github.com/google/fonts/tree/main/ofl/ibmplexserif).
 
-# Google Sans Code
+- Files: `IBMPlexSerif-Regular.ttf` (400) for note card headings; `IBMPlexSerif-Medium.ttf` (500) for headings.
+- License: SIL Open Font License 1.1, bundled in `IBMPlexSerif-OFL.txt`.
+- Includes Latin and Cyrillic. Replaces Bitter in all headings, settings and note controls.
+- Loaded through the worker as the isolated “Design Inspect IBM Plex Serif” family.
+- Existing font sizes and line heights are preserved. Headings retain 16px / weight 500; note card headings use 14px / weight 400. Section headings use live text for localization.
 
-Google Sans Code Variable is bundled unmodified from the official Google Fonts repository:
-https://github.com/google/fonts/blob/main/ofl/googlesanscode/GoogleSansCode%5Bwght%5D.ttf
+# IBM Plex Sans
 
-- Local file: `GoogleSansCode.ttf`
-- License: SIL Open Font License 1.1, bundled in `GoogleSansCode-OFL.txt`.
-- Table text uses Regular (400), 13px / 18px; descriptions use 11px / 11px.
-- Loaded through the extension service worker as “Design Inspect Google Sans Code” to avoid depending on website font policies or changing the host page's fonts.
-- Static Zilla Slab section headings retain the original outlined Figma vectors and their line-box offsets.
+IBM Plex Sans Variable is bundled unmodified from the official [Google Fonts repository](https://github.com/google/fonts/tree/main/ofl/ibmplexsans) as `IBMPlexSans.ttf`, with its SIL Open Font License in `IBMPlexSans-OFL.txt`. It includes Latin and Cyrillic.
 
-# Zilla Slab
-
-Zilla Slab Medium is bundled unmodified from [Google Fonts](https://github.com/google/fonts/tree/main/ofl/zillaslab) as `ZillaSlab-Medium.ttf`, with `ZillaSlab-OFL.txt`. Fix notes uses the isolated “Design Inspect Notes Heading” alias at weight 500. Existing vector headings are unchanged.
+- Loaded through the worker as “Design Inspect IBM Plex Sans”.
+- Buttons and settings controls use Regular (400), 14px / 20px. Section headings retain IBM Plex Serif; property names and values retain IBM Plex Mono.

@@ -9,10 +9,14 @@
       .review-notes-title { margin:0; padding:0; font:var(--di-font-weight-medium) var(--di-font-size-heading)/var(--di-font-line-height-heading) var(--di-font-family-notes-heading); color:var(--di-color-text-primary); }
       .review-notes-header-actions,.review-note-actions { display:flex; align-items:center; flex:none; gap:var(--di-space-related); }
       .review-notes-list { display:flex; flex-direction:column; gap:var(--di-space-inline-tight); min-height:0; overflow-y:auto; overscroll-behavior:contain; }
-      .reviews .review-card { display:flex; align-items:flex-start; justify-content:space-between; flex:none; gap:var(--di-space-related); padding:var(--di-space-related) var(--di-space-related) var(--di-space-related) var(--di-space-group); margin:0; border-radius:var(--di-radius-popover); background:var(--di-color-surface-section); }
-      .review-note-info { min-width:0; padding-top:var(--di-space-label-offset); }
-      .review-note-time { display:flex; align-items:center; gap:var(--di-space-related); font:var(--di-font-weight-medium) var(--di-font-size-body)/var(--di-font-line-height-body) var(--di-font-family-code); white-space:nowrap; }
-      .review-note-meta { display:flex; gap:var(--di-space-group); padding-left:20px; color:var(--di-color-text-secondary); font:var(--di-font-caption); }
+      .reviews .review-card { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; flex:none; gap:var(--di-space-related); padding:var(--di-space-related) var(--di-space-related) var(--di-space-related) var(--di-space-group); margin:0; border-radius:var(--di-radius-popover); background:var(--di-color-surface-section); }
+      .review-note-info { flex:1 0 auto; display:grid; grid-template-columns:var(--di-size-icon) auto minmax(0,1fr); column-gap:var(--di-space-related); min-width:0; padding-top:var(--di-space-label-offset); }
+      .review-note-status { grid-column:1; grid-row:1; align-self:center; }
+      .review-note-prefix { grid-column:2; grid-row:1; display:flex; align-items:center; gap:var(--di-space-related); color:var(--di-color-text-secondary); font:var(--di-font-weight-regular) var(--di-font-size-control)/var(--di-font-line-height-heading) var(--di-font-family-notes-heading); }
+      .review-card>.review-note-actions { margin-left:auto; }
+      .review-note-title { grid-column:3; grid-row:1; display:flex; align-items:center; gap:var(--di-space-related); margin:0; font:var(--di-font-weight-regular) var(--di-font-size-control)/var(--di-font-line-height-heading) var(--di-font-family-notes-heading); }
+      .review-note-time { white-space:nowrap; }
+      .review-note-meta { grid-column:3; grid-row:2; display:flex; flex-wrap:wrap; align-items:center; gap:var(--di-space-group); color:var(--di-color-text-secondary); font:var(--di-font-caption); }
       .review-note-count { display:flex; align-items:center; gap:var(--di-space-related); }
       .review-note-asset { display:inline-flex; align-items:center; justify-content:center; flex:none; width:var(--di-size-icon); height:var(--di-size-icon); }
       .review-note-asset[data-asset=copyAll],.review-note-asset[data-asset=complete],.review-note-asset[data-asset=delete],.review-note-asset[data-asset=edit] { background:currentColor; mask:var(--review-icon) center / contain no-repeat; }
@@ -20,9 +24,8 @@
       .review-note-asset[data-asset=complete] { color:var(--di-color-action); }
       .review-note-asset[data-asset=copyAll] img,.review-note-asset[data-asset=complete] img,.review-note-asset[data-asset=delete] img,.review-note-asset[data-asset=edit] img { visibility:hidden; }
       .review-note-asset img { display:block; max-width:none; }
-      .review-note-asset[data-asset=pencil] { position:relative; width:var(--di-size-icon-small); height:var(--di-size-icon-small); }
-      .review-note-asset[data-asset=pencil] img { position:absolute; left:-.9px; top:-.9px; }
-      .review-note-button { display:inline-flex; align-items:center; justify-content:center; gap:var(--di-space-related); flex:none; margin:0; padding:var(--di-space-related); border-radius:var(--di-radius-control-round); background:transparent; color:var(--di-color-text-primary); font:var(--di-font-weight-medium) var(--di-font-size-heading)/var(--di-font-line-height-heading) var(--di-font-family-notes-heading); line-height:20px; white-space:nowrap; }
+      .review-note-asset[data-asset=pencil] img { width:var(--di-size-icon); height:var(--di-size-icon); }
+      .review-note-button { display:inline-flex; align-items:center; justify-content:center; gap:var(--di-space-related); flex:none; margin:0; padding:var(--di-space-related); border-radius:var(--di-radius-control-round); background:transparent; color:var(--di-color-text-primary); font:var(--di-font-control); line-height:20px; white-space:nowrap; }
       .review-note-button.has-label { padding:var(--di-space-inline-tight) var(--di-space-group); }
       .review-note-button.review-compare,.review-note-button.review-complete { background:var(--di-color-surface-panel); }
       .review-note-button:hover { background:var(--di-color-surface-control-hover); }
@@ -161,15 +164,18 @@
       const docs=[...(active?[active]:[]),...completed];cards.classList.toggle('has-active',!!active);cards.classList.toggle('is-empty',!docs.length);
       const title=document.createElement('h3');title.className='review-notes-title';title.textContent='Fix notes';notesHeader.append(title);
       const actions=document.createElement('div');actions.className='review-notes-header-actions';notesHeader.append(actions);
-      if(docs.length){const copyAll=noteButton('Copy all','copyAll',async()=>copyFixes(await exported(),copyAll),actions,true);copyAll.classList.add('review-copy-all');}
+      if(docs.length){const copyAll=noteButton('Copy all','copyAll',async()=>copyFixes(await exported(),copyAll),actions,true);copyAll.classList.add('review-copy-all');copyAll.hidden=true;}
       if(active){const start=noteButton('Start new',null,async()=>{await operation('new');closeEditor();refresh();},actions,true);start.classList.add('review-new');}
       if(!docs.length){const empty=document.createElement('p');empty.className='review-notes-empty';empty.textContent='Change any object via plugin to start fix note. It collects all the fixes across the browser tab to send them to ur dev or AI in structured md. file';list.append(empty);}
       for(const doc of docs){
         const recording=doc===active,card=document.createElement('section');card.className='review-card';card.dataset.reviewId=doc.id;card.dataset.status=doc.status;card.setAttribute('aria-label',recording?'Active fix note':'Completed fix note');
-        const info=document.createElement('div');info.className='review-note-info';const time=document.createElement('div');time.className='review-note-time';time.append(asset(recording?'record':'folder'));
-        const clock=document.createElement('time');clock.dateTime=new Date(doc.updatedAt).toISOString();clock.textContent=new Date(doc.updatedAt).toLocaleTimeString('en-GB',{hour12:false});time.append(clock);
-        const meta=document.createElement('div');meta.className='review-note-meta';const date=document.createElement('span'),value=new Date(doc.updatedAt);date.textContent=String(value.getDate()).padStart(2,'0')+'/'+String(value.getMonth()+1).padStart(2,'0');
-        const count=document.createElement('span');count.className='review-note-count';const n=model.counts(doc);count.setAttribute('aria-label',`${n.parameters+n.comments} edits`);count.append(asset('pencil'),document.createTextNode(String(n.parameters+n.comments)));meta.append(date,count);info.append(time,meta);card.append(info);
+        const info=document.createElement('div');info.className='review-note-info';
+        const heading=document.createElement('h4');heading.className='review-note-title';heading.textContent=recording?'Recording':'Completed';const statusIcon=asset(recording?'record':'folder');statusIcon.classList.add('review-note-status');
+        const meta=document.createElement('div');meta.className='review-note-meta';
+        const value=new Date(doc.updatedAt),clock=document.createElement('time');clock.className='review-note-time';clock.dateTime=value.toISOString();
+        const date=String(value.getDate()).padStart(2,'0')+'/'+String(value.getMonth()+1).padStart(2,'0');
+        clock.textContent=value.toLocaleTimeString('en-GB',{hour12:false})+', '+date;
+        const count=document.createElement('span');count.className='review-note-count';const n=model.counts(doc);count.setAttribute('aria-label',`${n.parameters+n.comments} edits`);count.append(document.createTextNode(String(n.parameters+n.comments)),asset('pencil'));const prefix=document.createElement('span');prefix.className='review-note-prefix';const separator=document.createElement('span');separator.textContent='•';separator.setAttribute('aria-hidden','true');prefix.append(count,separator);meta.append(clock);info.append(statusIcon,prefix,heading,meta);card.append(info);
         const controls=document.createElement('div');controls.className='review-note-actions';card.append(controls);
         if(recording){
           const toggle=noteButton(after?'Show before':'Show after',null,()=>compare(!after),controls,true);toggle.classList.add('review-compare');toggle.setAttribute('role','switch');toggle.setAttribute('aria-checked',String(after));
@@ -235,7 +241,7 @@
       if(!anchor.isConnected)anchor=panel.querySelector(`[data-edit-property="${anchor.dataset.editProperty}"]`)||panel;
       suggestions.hidden=true;suggestions.replaceChildren();editor.replaceChildren();editor.hidden=false;
       const header=document.createElement('div');header.className='review-editor-header';header.append(asset('edit'));
-      const label=document.createElement('label');label.textContent=p==='font'?'Variable':p.startsWith('@')?p.slice(1):p;header.append(label);
+      const label=document.createElement('label');if(p==='font')label.setAttribute('data-i18n','');label.textContent=p==='font'?'Variable':p.startsWith('@')?p.slice(1):p;header.append(label);
       const actions=document.createElement('div');actions.className='review-editor-actions';header.append(actions);
       const remove=noteButton('Delete','delete',async()=>{await submit(meta,{kind:'reset',property:p});closeEditor();refresh();},actions,true);remove.setAttribute('aria-label','Delete edit');
       const save=noteButton('Save',null,()=>{},actions,true);save.type='submit';save.setAttribute('aria-label','Save edit');

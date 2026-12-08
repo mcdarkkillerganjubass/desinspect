@@ -7,14 +7,17 @@
   function update(document,event,now=Date.now()) {
     if(document.status!=='recording')throw Error('Start a new document before recording changes.');
     const next=copy(document),key=recordKey(event);
-    let record=next.records.find(r=>r.key===key);
+    const selector=event.identity?.selector||event.identity?.domPath;
+    let record=next.records.find(r=>r.key===key)||next.records.find(r=>selector&&(!event.context.frameUrl||r.context.instance===event.context.instance)&&r.context.url===event.context.url&&r.context.frameUrl===event.context.frameUrl&&r.identity.tag===event.identity.tag&&(r.identity.selector||r.identity.domPath)===selector);
     if(!record){record={key,context:event.context,elementId:event.elementId,identity:event.identity,parameters:{},comment:''};next.records.push(record);}
+    const before=JSON.stringify([record.parameters,record.comment]);
     if(event.kind==='comment')record.comment=String(event.comment||'').trim();
     else if(event.kind==='parameter') {
       if(event.remove){delete record.parameters[event.property];for(const [property,value]of Object.entries(record.parameters))if(value.automaticFor===event.property)delete record.parameters[property];}
-      else {record.parameters[event.property]={original:record.parameters[event.property]?.original||event.original,target:event.target};for(const item of event.autoStyles||[])record.parameters[item.property]={original:record.parameters[item.property]?.original||item.prepared.original,target:{expression:item.prepared.expression,computed:item.prepared.expression},automaticFor:event.property};}
+      else {record.parameters[event.property]={original:event.original||record.parameters[event.property]?.original,target:event.target};for(const item of event.autoStyles||[])record.parameters[item.property]={original:record.parameters[item.property]?.original||item.prepared.original,target:{expression:item.prepared.expression,computed:item.prepared.expression},automaticFor:event.property};}
       if(!event.remove&&['border','border-style','border-top','border-right','border-bottom','border-left'].includes(event.property))for(const [property,value]of Object.entries(record.parameters))if(value.automaticFor&&(event.property==='border'||event.property==='border-style'||property===event.property+'-style'))delete record.parameters[property];
     } else throw Error('Unknown review change.');
+    if(before!==JSON.stringify([record.parameters,record.comment]))record.updatedAt=now;
     next.records=next.records.filter(r=>r.comment||Object.keys(r.parameters).length);
     if(JSON.stringify(next.records)!==JSON.stringify(document.records))next.updatedAt=now;
     return next;

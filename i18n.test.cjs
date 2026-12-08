@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict');
+require('./i18n.js');
+const {normalize,translate}=globalThis.designInspectI18n;
+assert.equal(normalize('ru-RU'),'ru');
+assert.equal(normalize('ru'),'ru');
+assert.equal(normalize('en-US'),'en');
+assert.equal(normalize('de-DE'),'en');
+assert.equal(translate('Inspect mode shortcuts','ru'),'Горячие клавиши в инспекте');
+assert.equal(translate('Inspect mode shortcuts','en'),'Inspect mode shortcuts');
+assert.equal(translate('3 elements selected. Click one to see its properties.','ru'),'Выбрано элементов: 3. Нажмите на один, чтобы изучить свойства.');
+assert.equal(translate('CSS value for background-color','ru'),'Значение CSS для background-color');
+assert.equal(translate('Edit --brand-color','ru'),'Изменить --brand-color');
+assert.equal(translate('Not saved: Document is unavailable.','ru'),'Не сохранено: Документ недоступен.');
+for(const value of ['inspect','font-size','padding','rgb(12, 34, 56)','var(--ink)','Shift','Return','⌥ Option'])assert.equal(translate(value,'ru'),value);
+assert.equal(translate('Show variable chain and computed value','ru'),'Показать цепочку переменных и вычисленное значение');
+console.log('PASS: language detection, UI catalog, dynamic messages and unchanged CSS/key labels');

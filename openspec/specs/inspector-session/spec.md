@@ -7,12 +7,12 @@ Provide a locally installable, temporary inspection workspace on live web pages 
 ## Requirements
 
 ### Requirement: Local extension activation
-The extension SHALL use Manifest V3 and run unpacked from the repository without a build step or installed runtime dependencies. Clicking its toolbar action on a permitted page SHALL create one main-page inspector, initially in Inspect mode with Auto units and no selection.
+The extension SHALL use Manifest V3 and run unpacked from the repository without a build step or installed runtime dependencies. Clicking its toolbar action on a permitted page SHALL create one main-page inspector, initially in Use mode with Auto units and no selection.
 
 #### Scenario: Start a session
 - **WHEN** the user loads the unpacked extension and clicks its action on a permitted website
-- **THEN** the floating panel and hover inspection are available without starting a server
-- **AND** the initial mode is Inspect and the initial unit setting is Auto
+- **THEN** the floating panel is available in Use mode without starting a server
+- **AND** the initial mode is Use and the initial unit setting is Auto
 
 #### Scenario: Unsupported page
 - **WHEN** initial script injection fails on a restricted page
@@ -37,11 +37,11 @@ Both panel edges SHALL provide pointer and keyboard-accessible horizontal resize
 The top and bottom panel edges SHALL provide pointer and keyboard-accessible vertical resize handles. The minimum height SHALL be 180px, reduced for shorter viewports. Resize SHALL preserve the opposite edge where possible and respect viewport bounds. Arrow Up and Arrow Down SHALL adjust height in 16px steps while property content scrolls independently.
 
 ### Requirement: Bundled typography
-The panel SHALL use bundled Inter at 13px with 120 percent line height by default. Numeric values, CSS/code text and measurement labels SHALL use native monospace fonts. No inspector content SHALL use a font smaller than 11px. The font SHALL load locally without a runtime CDN request, including on host pages that block remote fonts; the packaged SIL OFL license SHALL be retained.
+The panel SHALL use bundled IBM Plex Mono at 13px with 120 percent line height by default. Numeric values, CSS/code text and measurement labels SHALL use IBM Plex Mono. Headings SHALL use IBM Plex Serif Medium (500); buttons and controls SHALL use IBM Plex Sans Regular (400) at 14px, retaining existing sizes and line heights. No inspector content SHALL use a font smaller than 11px. The font SHALL load locally without a runtime CDN request, including on host pages that block remote fonts; the packaged SIL OFL license SHALL be retained.
 
 #### Scenario: Strict host font policy
 - **WHEN** a page declares font-src 'none'
-- **THEN** the inspector can load its bundled Inter from binary data supplied by the extension worker without granting the website font-resource access
+- **THEN** the inspector can load its bundled IBM Plex fonts from binary data supplied by the extension worker without granting the website font-resource access
 
 ### Requirement: Segmented controls
 Use and Inspect SHALL appear as an icon-only segmented control with accessible names and tooltips. A neighboring segmented unit control SHALL offer Auto, px, rem and em to its right. Selected segments SHALL expose aria-pressed state. Mode/unit activation SHALL remain usable while scrolling properties and preserve page focus through pointer-event interception.

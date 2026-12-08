@@ -5,14 +5,16 @@ const {join}=require('node:path');
 const messages=[],opened=[];
 const event={addListener(){}};
 let closed;
+const storage={};
 const chrome={
+  storage:{local:{get:(key,callback)=>callback(storage),set:async values=>Object.assign(storage,values)}},
   runtime:{getURL:path=>'chrome-extension://test/'+path,onMessage:event,onConnect:event,sendMessage:async()=>null},
   action:{onClicked:event},webNavigation:{onCommitted:event,onDOMContentLoaded:event},debugger:{onDetach:event},
   tabs:{onRemoved:event,sendMessage:async(tabId,message)=>{messages.push({tabId,message});return message.type==='get-state'?{view:'side-panel'}:{ok:true};}},
   webNavigation:{onCommitted:event,onDOMContentLoaded:event,getAllFrames:async()=>[{frameId:0}]},
   sidePanel:{setOptions:async()=>{},open:async options=>{opened.push(options);},close:async()=>{},onClosed:{addListener:fn=>{closed=fn;}}}
 };
-const context=vm.createContext({chrome,importScripts(){},designInspectReview:{createStore:()=>({})},console,URL});
+const context=vm.createContext({chrome,importScripts(){},designInspectReview:{createStore:()=>({})},console,URL,setTimeout,clearTimeout});
 vm.runInContext(readFileSync(join(__dirname,'../background.js'),'utf8'),context);
 const handle=(message,sender)=>context.handle(message,sender);
 (async()=>{
@@ -31,5 +33,14 @@ const handle=(message,sender)=>context.handle(message,sender);
   assert(messages.some(({message})=>message.type==='destroy'),'Native close destroys the inspector');
   await handle({type:'set-view',view:'popover',tabId:12},sender);
   assert.equal(messages.at(-1).message.view,'popover','Switching back restores the existing controller');
+  assert.equal(storage.designInspectView,'popover','User view choice is persisted');
+  vm.runInContext("toggle=(tab,view)=>globalThis.reopened={tab,view}",context);
+  context.openInspector({id:99});
+  assert.equal(context.reopened.view,'popover','Saved view is used on another tab');
+  const restarted=vm.createContext({chrome,importScripts(){},designInspectReview:{createStore:()=>({})},console,URL,setTimeout,clearTimeout});
+  vm.runInContext(readFileSync(join(__dirname,'../background.js'),'utf8'),restarted);
+  vm.runInContext("toggle=(tab,view)=>globalThis.reopened={tab,view}",restarted);
+  restarted.openInspector({id:12});
+  assert.equal(restarted.reopened.view,'popover','Saved view survives worker restart');
   console.log('PASS: side panel gesture, tab routing, sender restrictions and native close');
 })().catch(error=>{console.error(error);process.exitCode=1;});

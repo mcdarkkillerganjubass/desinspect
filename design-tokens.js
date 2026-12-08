@@ -2,13 +2,15 @@
 // SVG path coordinates, measured website values, and CSS layout mechanics are not theme tokens.
 (() => {
   const values = {
-  "font-family-ui": "\"Design Inspect Inter\",Inter,system-ui,sans-serif",
-  "font-family-code": "\"Design Inspect Google Sans Code\",\"Google Sans Code\",ui-monospace,SFMono-Regular,Menlo,Consolas,\"Liberation Mono\",monospace",
-  "font-family-heading": "\"Zilla Slab\",Georgia,serif",
-  "font-family-notes-heading": "\"Design Inspect Notes Heading\",var(--di-font-family-heading)",
+  "font-family-ui": "var(--di-font-family-code)",
+  "font-family-code": "\"Design Inspect IBM Plex Mono\",\"IBM Plex Mono\",ui-monospace,SFMono-Regular,Menlo,Consolas,\"Liberation Mono\",monospace",
+  "font-family-heading": "\"Design Inspect IBM Plex Serif\",\"IBM Plex Serif\",Georgia,serif",
+  "font-family-notes-heading": "var(--di-font-family-heading)",
+  "font-family-control": "\"Design Inspect IBM Plex Sans\",\"IBM Plex Sans\",system-ui,sans-serif",
   "font-size-body": "13px",
   "font-size-caption": "11px",
   "font-size-heading": "16px",
+  "font-size-control": "14px",
   "font-weight-regular": "400",
   "font-weight-medium": "500",
   "font-weight-strong": "700",
@@ -25,6 +27,7 @@
   "font-selection-name": "500 13px/18px var(--di-font-family-ui)",
   "font-heading": "500 16px/20px var(--di-font-family-heading)",
   "font-settings": "500 16px/20px var(--di-font-family-notes-heading)",
+  "font-control": "400 14px/20px var(--di-font-family-control)",
   "font-code-compact": "400 13px/1.2 var(--di-font-family-code)",
   "font-code-caption-compact": "400 11px/1.2 var(--di-font-family-code)",
   "font-code-label": "400 13px/16px var(--di-font-family-code)",
@@ -211,19 +214,12 @@
   }
 };
   const fontAssets = [
-  {key:"notes-heading",file:"ZillaSlab-Medium.ttf",family:"Design Inspect Notes Heading",weight:"500"},
-  {
-    "key": "inter",
-    "file": "InterVariable.woff2",
-    "family": "Design Inspect Inter",
-    "weight": "100 900"
-  },
-  {
-    "key": "mono",
-    "file": "GoogleSansCode.ttf",
-    "family": "Design Inspect Google Sans Code",
-    "weight": "300 800"
-  }
+  {key:"sans-controls",file:"IBMPlexSans.ttf",family:"Design Inspect IBM Plex Sans",weight:"100 700"},
+  {key:"notes-heading",file:"IBMPlexSerif-Medium.ttf",family:"Design Inspect IBM Plex Serif",weight:"500"},
+  {key:"serif-controls",file:"IBMPlexSerif-Regular.ttf",family:"Design Inspect IBM Plex Serif",weight:"400"},
+  {key:"mono",file:"IBMPlexMono-Regular.ttf",family:"Design Inspect IBM Plex Mono",weight:"400"},
+  {key:"mono-medium",file:"IBMPlexMono-Medium.ttf",family:"Design Inspect IBM Plex Mono",weight:"500"},
+  {key:"mono-bold",file:"IBMPlexMono-Bold.ttf",family:"Design Inspect IBM Plex Mono",weight:"700"}
 ];
   const freeze = value => { if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value); } return value; };
   const declarations = data => Object.entries(data).map(([name,value])=>`--di-${name}:${value};`).join('');

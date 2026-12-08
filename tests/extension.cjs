@@ -15,31 +15,32 @@ async function until(fn, message) {
 }
 class CDP {
   static async connect(url) {const c = new CDP(); c.socket = new WebSocket(url); c.pending = new Map(); c.errors=[]; c.id = 0; await new Promise((r,j) => {c.socket.onopen = r; c.socket.onerror = j;}); c.socket.onmessage = e => {const m = JSON.parse(e.data); if(m.method==='Runtime.exceptionThrown')c.errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text); if(m.id) {const p=c.pending.get(m.id); if(p) {c.pending.delete(m.id); m.error ? p.reject(Error(m.error.message)) : p.resolve(m.result);}}}; return c;}
-  call(method, params = {}) {const id=++this.id,callSite=new Error('CDP '+method); return new Promise((resolve,reject) => {const timeout=setTimeout(()=>{this.pending.delete(id);reject(Error(`CDP timeout: ${method}`));},10000);this.pending.set(id,{resolve:value=>{clearTimeout(timeout);resolve(value);},reject:error=>{clearTimeout(timeout);callSite.message+=': '+error.message;reject(callSite);}});this.socket.send(JSON.stringify({id,method,params}));});}
+  call(method, params = {}) {const id=++this.id,callSite=new Error('CDP '+method); return new Promise((resolve,reject) => {const timeout=setTimeout(()=>{this.pending.delete(id);callSite.message=`CDP timeout: ${method}`;reject(callSite);},10000);this.pending.set(id,{resolve:value=>{clearTimeout(timeout);resolve(value);},reject:error=>{clearTimeout(timeout);callSite.message+=': '+error.message;reject(callSite);}});this.socket.send(JSON.stringify({id,method,params}));});}
   async eval(expression, contextId) {const r=await this.call('Runtime.evaluate',{expression,contextId,awaitPromise:true,returnByValue:true,userGesture:true}); if(r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value;}
   close() {this.socket.close();}
 }
 const sandbox = mkdtempSync(join(tmpdir(),'design-inspect-test-'));
 let chrome, page, worker, sidePage, sitePage;
+let restoreFixtureChanged=false;
 const sockets = new Set();
 const makeServer = () => {
   const server = createServer((req,res) => {
     const pathname=new URL(req.url,'http://localhost').pathname;
-    const fixtureFiles=['design-tokens.js','figma-icons.js','geometry.js','css-values.js','layout-icons.js','spacing.js','box-model.js','inspect.js'];
-    if(pathname==='/browser.html'||fixtureFiles.some(file=>pathname==='/'+file)||['/assets/icons/settings.svg','/fonts/InterVariable.woff2','/fonts/GoogleSansCode.ttf','/fonts/ZillaSlab-Medium.ttf'].includes(pathname)){
+    const fixtureFiles=['design-tokens.js','i18n.js','figma-icons.js','geometry.js','css-values.js','layout-icons.js','spacing.js','box-model.js','inspect.js'];
+    if(pathname==='/browser.html'||fixtureFiles.some(file=>pathname==='/'+file)||['/assets/icons/settings.svg','/fonts/IBMPlexMono-Regular.ttf','/fonts/IBMPlexMono-Medium.ttf','/fonts/IBMPlexMono-Bold.ttf','/fonts/IBMPlexSerif-Medium.ttf','/fonts/IBMPlexSerif-Regular.ttf','/fonts/IBMPlexSans.ttf'].includes(pathname)){
       const file=pathname==='/browser.html'?'tests/browser.html':pathname.slice(1);
       res.setHeader('Content-Type',pathname.endsWith('.js')?'application/javascript':pathname.endsWith('.html')?'text/html':'application/octet-stream');res.end(readFileSync(join(repo,file)));return;
     }
     res.setHeader('Content-Type','text/html; charset=utf-8');
     res.setHeader('Content-Security-Policy',"font-src 'none'");
     if (req.url.startsWith('/frame')) res.end(`<!doctype html><style>:root{font-size:20px;--frame-space:30px}#inside{padding:var(--frame-space);border-radius:48px 24px 8px 0}</style><div id="card"><button id="inside">Frame button</button><span>Sibling</span></div><div id="dropdown" hidden>Menu</div><script>const button=document.querySelector('#inside'),menu=document.querySelector('#dropdown');button.onclick=()=>menu.hidden=!menu.hidden;button.onblur=()=>menu.hidden=true;document.addEventListener('pointerdown',e=>{if(e.target!==button)menu.hidden=true},true);</script>`);
-    else res.end(`<!doctype html><title>Frame test</title><style>body{font:16px system-ui}iframe{width:330px;height:220px;display:block;margin:8px}</style><button id="main">Main</button><iframe id="same" src="/frame"></iframe><iframe id="cross" src="http://localhost:${other.address().port}/frame"></iframe><iframe id="blocked" src="http://127.0.0.1:${other.address().port}/frame"></iframe>`);
+    else res.end(`<!doctype html><title>Frame test</title><style>body{font:16px system-ui}iframe{width:330px;height:220px;display:block;margin:8px}</style><button id="main" style="${restoreFixtureChanged?'color:orange':''}">Main</button><iframe id="same" src="/frame"></iframe><iframe id="cross" src="http://localhost:${other.address().port}/frame"></iframe><iframe id="blocked" src="http://127.0.0.1:${other.address().port}/frame"></iframe>`);
   });
   server.on('connection', socket => {sockets.add(socket); socket.on('close',()=>sockets.delete(socket));});
   return server;
 };
 const other = makeServer(), main = makeServer();
-const listen = server => new Promise(r => server.listen(0,r));
+const listen = server => new Promise(r => server.listen(0,'127.0.0.1',r));
 async function nodes() {
   const {root} = await page.call('DOM.getDocument',{depth:-1,pierce:true});
   const all=[]; const walk=n=>{all.push(n); for(const c of [...(n.children||[]),...(n.shadowRoots||[]),...(n.contentDocument?[n.contentDocument]:[])]) walk(c);}; walk(root); return all;
@@ -91,15 +92,15 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
   // Only the test copy pre-grants localhost; 127.0.0.1 stays denied.
   manifest.host_permissions=process.env.EYEDROPPER_TEST?['<all_urls>']:['http://localhost/*'];
   writeFileSync(join(extension,'manifest.json'),JSON.stringify(manifest));
-  for(const file of ['sidepanel.html','background.js','design-tokens.js','figma-icons.js','geometry.js','css-values.js','layout-icons.js','spacing.js','box-model.js','review.js','review-overrides.js','review-panel.js','inspect.js']) copyFileSync(join(repo,file),join(extension,file));
+  for(const file of ['sidepanel.html','background.js','design-tokens.js','i18n.js','figma-icons.js','geometry.js','css-values.js','layout-icons.js','spacing.js','box-model.js','review.js','review-overrides.js','review-panel.js','inspect.js']) copyFileSync(join(repo,file),join(extension,file));
   require('node:fs').cpSync(join(repo,'assets','icons'),join(extension,'assets','icons'),{recursive:true});
   require('node:fs').mkdirSync(join(extension,'assets','fix-notes'),{recursive:true});
   for(const file of ['copyAll','record','pencil','complete','copy','more','folder','delete','edit'])copyFileSync(join(repo,'assets','fix-notes',file+'.svg'),join(extension,'assets','fix-notes',file+'.svg'));
   require('node:fs').mkdirSync(join(extension,'fonts'));
-  for(const file of ['InterVariable.woff2','LICENSE.txt','GoogleSansCode.ttf','GoogleSansCode-OFL.txt','ZillaSlab-Medium.ttf','ZillaSlab-OFL.txt'])copyFileSync(join(repo,'fonts',file),join(extension,'fonts',file));
+  for(const file of ['IBMPlexMono-Regular.ttf','IBMPlexMono-Medium.ttf','IBMPlexMono-Bold.ttf','IBMPlexMono-OFL.txt','IBMPlexSerif-Medium.ttf','IBMPlexSerif-Regular.ttf','IBMPlexSerif-OFL.txt','IBMPlexSans.ttf','IBMPlexSans-OFL.txt'])copyFileSync(join(repo,'fonts',file),join(extension,'fonts',file));
   chrome=spawn(browser,['--headless=new','--no-sandbox','--disable-gpu','--no-first-run','--no-default-browser-check',`--user-data-dir=${join(sandbox,'profile')}`,'--remote-debugging-port=0',`--disable-extensions-except=${extension}`,`--load-extension=${extension}`],{stdio:['ignore','ignore','pipe']});
   let stderr=''; chrome.stderr.on('data',b=>stderr+=b);
-  const port=await until(()=>{try{return readFileSync(join(sandbox,'profile','DevToolsActivePort'),'utf8').split('\n')[0];}catch{return null;}},'debugging port');
+  const port=await until(()=>{try{return readFileSync(join(sandbox,'profile','DevToolsActivePort'),'utf8').split('\n')[0];}catch{return null;}},'debugging port').catch(error=>{throw Error(error.message+'\n'+stderr);});
   const targets=()=>fetch(`http://127.0.0.1:${port}/json/list`).then(r=>r.json());
   const target=await until(async()=>{
     for(const candidate of (await targets()).filter(t=>t.type==='service_worker'&&t.url.startsWith('chrome-extension://')&&t.url.endsWith('/background.js'))){
@@ -122,7 +123,7 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
   }
   await until(()=>page.eval("document.querySelectorAll('iframe').length===3 && [...document.querySelectorAll('iframe')].every(f=>f.contentWindow)"),'frames loaded');
   if(process.env.DEFAULT_PANEL_TEST){
-    await worker.eval(`globalThis.originalTestHandle=handle;handle=(message,sender)=>message.type==='test-action'?toggle(sender.tab):originalTestHandle(message,sender);chrome.scripting.executeScript({target:{tabId:${tabId}},func:()=>{const button=document.createElement('button');button.textContent='Open inspector';button.style.cssText='position:fixed;left:0;top:0;width:120px;height:30px;z-index:2147483647';button.onclick=()=>{button.remove();chrome.runtime.sendMessage({channel:'design-inspect',type:'test-action'});};document.body.append(button);}})`);
+    await worker.eval(`globalThis.originalTestHandle=handle;handle=(message,sender)=>message.type==='test-action'?openInspector(sender.tab):originalTestHandle(message,sender);chrome.scripting.executeScript({target:{tabId:${tabId}},func:()=>{const button=document.createElement('button');button.textContent='Open inspector';button.style.cssText='position:fixed;left:0;top:0;width:120px;height:30px;z-index:2147483647';button.onclick=()=>{button.remove();chrome.runtime.sendMessage({channel:'design-inspect',type:'test-action'});};document.body.append(button);}})`);
     await page.call('Input.dispatchMouseEvent',{type:'mousePressed',x:20,y:10,button:'left',clickCount:1});
     await page.call('Input.dispatchMouseEvent',{type:'mouseReleased',x:20,y:10,button:'left',clickCount:1});
     await until(()=>worker.eval(`state(${tabId}).then(s=>s?.view==='side-panel')`),'Side panel is the default');
@@ -141,14 +142,193 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
     }
     console.log('PASS: toolbar opens native Side panel by default, first View option, exact Figma settings icon');return;
   }
+  if(process.env.LOCALIZATION_TEST)await worker.eval(`chrome.scripting.executeScript({target:{tabId:${tabId},allFrames:true},func:()=>{Object.defineProperty(navigator,'language',{value:'ru-RU',configurable:true});}})`);
+  if(process.env.HOTKEY_TEST)await worker.eval(`chrome.runtime.getPlatformInfo=async()=>({os:${JSON.stringify(process.env.HOTKEY_TEST)}})`);
   await worker.eval(`toggle({id:${tabId}},'popover')`);
-  await until(()=>page.eval("[...document.fonts].some(font=>font.family.includes('Design Inspect Inter') && font.status==='loaded')"),'Bundled Inter loaded despite page font CSP');
+  await until(()=>page.eval("[...document.fonts].some(font=>font.family.includes('Design Inspect IBM Plex Mono') && font.status==='loaded')"),'Bundled IBM Plex Mono loaded despite page font CSP');
+  assert.equal(await worker.eval(`state(${tabId}).then(s=>s.mode)`),'use','New inspector starts in Use');
+  assert.equal(await control(a=>a.class?.split(' ').includes('inspect-toggle'),"return this.getAttribute('aria-pressed')"),'false','Inspect button starts inactive');
+  await mode('inspect');
   assert.equal(await control(a=>a.class==='panel',"const s=getComputedStyle(this);return Math.round(this.getBoundingClientRect().width)===Math.min(parseFloat(s.getPropertyValue('--di-size-panel-min-width')),innerWidth-parseFloat(s.getPropertyValue('--di-size-panel-viewport-clearance')));"),true,'Panel opens at minimum width');
-  assert.equal(await control(a=>a.class==='panel',"const s=getComputedStyle(this),clearance=parseFloat(s.getPropertyValue('--di-size-panel-viewport-clearance')),minimum=parseFloat(s.getPropertyValue('--di-size-panel-min-height'));return Math.abs(this.getBoundingClientRect().height-Math.min(innerHeight-clearance,Math.max(minimum,innerHeight*.3)))<1;"),true,'Panel opens at 30 percent viewport height within size limits');
+  assert.equal(await control(a=>a.class==='panel',"const s=getComputedStyle(this),clearance=parseFloat(s.getPropertyValue('--di-size-panel-viewport-clearance')),minimum=parseFloat(s.getPropertyValue('--di-size-panel-min-height'));return Math.abs(this.getBoundingClientRect().height-Math.min(innerHeight-clearance,Math.max(minimum,innerHeight*.75)))<1;"),true,'Panel opens at 75 percent viewport height within size limits');
   assert.equal(await control(a=>a.class==='panel','return getComputedStyle(this).fontSize'),'13px','Default panel font size');
   assert.equal(await control(a=>a.class==='panel','return getComputedStyle(this).lineHeight'),'15.6px','120 percent line height');
-  assert.equal(await control(a=>a.class==='panel',"return getComputedStyle(this).fontFamily.includes('Design Inspect Inter')"),true);
+  assert.equal(await control(a=>a.class==='panel',"return getComputedStyle(this).fontFamily.includes('Design Inspect IBM Plex Mono')"),true);
   assert.equal(await control(a=>a.class==='panel',"return [...this.querySelectorAll('*')].every(node=>parseFloat(getComputedStyle(node).fontSize)>=11)"),true,'No content below 11px');
+  if(process.env.OVERRIDE_RESTORE_TEST){
+    const saved=()=>worker.eval(`reviewStore.run(${tabId},'get')`);
+    async function editColor(value){
+      await page.eval("document.querySelector('#main').click()");
+      await until(()=>control(a=>a.class==='panel',"return !!this.querySelector('[data-edit-property=color]')"),'Selected main button');
+      await control(a=>a['data-edit-property']==='color','this.click()');
+      await until(()=>control(a=>a.class?.split(' ').includes('review-editor'),"return !this.hidden&&!!this.querySelector('input')"),'Color editor');
+      await control(a=>a.class?.split(' ').includes('review-editor'),`this.querySelector('input').value=${JSON.stringify(value)};this.requestSubmit()`);
+      await until(()=>control(a=>a.class?.split(' ').includes('review-editor'),'return this.hidden'),'Saved color');
+    }
+    await editColor('red');
+    await page.call('Emulation.setDeviceMetricsOverride',{width:900,height:700,deviceScaleFactor:1,mobile:false});
+    await delay(150);
+    assert.equal(await page.eval("getComputedStyle(document.querySelector('#main')).color"),'rgb(255, 0, 0)','Resize retains override');
+    await editColor('green');
+    await page.call('Page.reload');
+    await until(()=>page.eval("!!document.querySelector('design-inspect-overlay')"),'Inspector reopens on reload');
+    await until(()=>page.eval("getComputedStyle(document.querySelector('#main')).color==='rgb(0, 128, 0)'"),'Saved override restored after reload');
+    await mode('inspect');await page.eval("document.querySelector('#main').click()");
+    await page.eval("document.querySelector('#main').style.color='blue'");
+    await delay(150);
+    assert.equal(await page.eval("getComputedStyle(document.querySelector('#main')).color"),'rgb(0, 0, 255)','Conflicting website change resets visual override');
+    await editColor('purple');
+    assert.equal(await page.eval("getComputedStyle(document.querySelector('#main')).color"),'rgb(128, 0, 128)','Conflict does not permanently block editing');
+    restoreFixtureChanged=true;
+    await page.call('Page.reload');
+    await until(()=>page.eval("!!document.querySelector('design-inspect-overlay')"),'Inspector restores on changed page');
+    await delay(300);
+    assert.equal(await page.eval("getComputedStyle(document.querySelector('#main')).color"),'rgb(255, 165, 0)','Changed baseline prevents replay');
+    assert((await saved()).document.records.some(record=>record.parameters.color),'Conflict preserves saved notes');
+    console.log('PASS: resize, editing, reload restoration, conflicting styles, recovery and preserved notes');return;
+  }
+  if(process.env.LOCALIZATION_TEST){
+    const ui=expression=>control(a=>a.class==='panel',expression);
+    const language=async next=>{
+      await control(a=>a['data-language']===next,'this.click()');
+      await until(()=>ui(`return this.getRootNode().host.lang==='${next}'`),'Language '+next);
+      await until(()=>worker.eval(`chrome.storage.local.get('designInspectLanguage').then(s=>s.designInspectLanguage==='${next}')`),'Language preference saved');
+    };
+    await until(()=>ui("return this.getRootNode().host.lang==='ru'&&this.textContent.includes('Горячие клавиши в инспекте')"),'System language Russian');
+    await control(a=>a.class?.split(' ').includes('settings-button'),'this.click()');
+    const inspectMark=await ui("return this.querySelector('.inspect-label').innerHTML");
+    await language('en');
+    assert(await ui("return this.textContent.includes('Inspect mode shortcuts')&&this.querySelector('.settings-label').textContent==='Units'"),'English UI restored');
+    await language('ru');
+    assert(await ui("return this.textContent.includes('Настройки')||this.querySelector('.settings-button').title==='Настройки'"),'Russian accessible labels');
+    await control(a=>a.class?.split(' ').includes('settings-button'),'this.click()');
+    await page.eval("const sample=document.querySelector('#main');sample.setAttribute('title','Save');sample.style.cssText='--sample-font:400 16px/24px sans-serif;font:var(--sample-font);color:rgb(12,34,56)';sample.click()");
+    await until(()=>ui("return !!this.querySelector('.review-comment textarea')&&this.textContent.includes('Атрибуты элемента')"),'Russian selection UI');
+    assert(await ui("return [...this.querySelectorAll('.table-parameter')].some(n=>n.textContent==='font')&&[...this.querySelectorAll('.token')].some(n=>n.textContent==='sample-font')&&[...this.querySelectorAll('.attribute-row .table-value')].some(n=>n.textContent==='Save')"),'CSS properties, tokens and attribute values are unchanged');
+    await control(a=>a.class==='panel',"const input=this.querySelector('.review-comment textarea');input.value='Settings Save Русский';input.dispatchEvent(new Event('input',{bubbles:true}))");
+    await language('en');
+    assert.equal(await ui("return this.querySelector('.review-comment textarea').value"),'Settings Save Русский','Draft survives language switching');
+    await language('ru');
+    assert.equal(await ui("return this.querySelector('.inspect-label').innerHTML"),inspectMark,'inspect label is never translated');
+    await control(a=>a.class?.split(' ').includes('review-comment-save'),'this.click()');
+    await until(()=>worker.eval(`reviewStore.run(${tabId},'get').then(r=>r.document?.records.some(record=>record.comment==='Settings Save Русский'))`),'Localized comment save preserves user text');
+    await until(()=>ui("return this.querySelector('.review-new')?.textContent==='Новая запись'&&this.querySelector('.review-compare')?.textContent==='Показать до'"),'Recording controls translated');
+    assert(await ui("return this.querySelector('.review-note-title').textContent==='Записываются'&&this.querySelector('.review-copy-all').hidden"),'Russian recording heading and hidden copy all');
+    assert(await ui("return [...this.querySelectorAll('.settings-options button,.review-note-button')].every(button=>getComputedStyle(button).fontWeight==='400'&&getComputedStyle(button).fontSize==='14px'&&getComputedStyle(button).fontFamily.includes('Design Inspect IBM Plex Sans'))&&getComputedStyle(this.querySelector('.review-notes-title')).fontWeight==='500'"),'Sans controls use Regular while Serif headings retain Medium');
+    await control(a=>a.class?.split(' ').includes('review-compare'),'this.click()');
+    await until(()=>ui("return this.querySelector('.review-compare').textContent==='Показать после'"),'Dynamic comparison label translated');
+    await control(a=>a.class?.split(' ').includes('review-compare'),'this.click()');
+    await language('en');
+    await until(()=>ui("return this.querySelector('.review-compare').textContent==='Show before'&&this.querySelector('.review-comment-save').title==='Update'"),'English restored for dynamic button attributes');
+    await language('ru');
+    await control(a=>a['data-edit-property']==='position','this.click()');
+    await until(()=>ui("return !this.querySelector('.review-editor').hidden&&!!this.querySelector('.review-editor select')"),'Localized CSS editor');
+    assert(await ui("const editor=this.querySelector('.review-editor');return editor.querySelector('label').textContent==='position'&&editor.querySelector('[type=submit]').textContent==='Сохранить'&&[...editor.querySelectorAll('option')].some(option=>option.value==='static'&&option.textContent==='static')"),'Editor UI translated, parameter and options unchanged');
+    await page.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    await page.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    const exported=await worker.eval(`reviewStore.run(${tabId},'export-all').then(r=>r.markdown)`);
+    assert(exported.includes('Fix Notes')&&exported.includes('Settings Save Русский'),'UI localization leaves export and comment content intact');
+
+    await until(()=>page.eval("[...document.fonts].some(f=>f.family==='Design Inspect IBM Plex Serif'&&f.status==='loaded')"),'IBM Plex Serif is bundled and loaded');
+    assert(await ui("const h=this.querySelector('.review-comment h3'),s=getComputedStyle(h);return s.fontFamily.includes('Design Inspect IBM Plex Serif')&&s.fontSize==='16px'&&s.lineHeight==='20px'&&s.fontWeight==='500'"),'IBM Plex Serif retains heading metrics');
+    await control(a=>a.class?.split(' ').includes('settings-button'),'this.click()');
+    await control(a=>a['data-view']==='side-panel','this.click()');
+    const target=await until(async()=>(await targets()).find(t=>t.url.includes('/sidepanel.html?tabId='+tabId)),'Native panel');
+    const site=page;sitePage=site;sidePage=await CDP.connect(target.webSocketDebuggerUrl);page=sidePage;
+    await page.call('DOM.enable');await page.call('Runtime.enable');
+    await until(()=>ui("return this.getRootNode().host.lang==='ru'&&this.textContent.includes('Комментарий к правке')").catch(()=>false),'Side panel restores saved Russian');
+    await language('en');
+    page=site;await until(()=>ui("return this.getRootNode().host.lang==='en'"),'Language synchronized to page');page=sidePage;
+    await language('ru');
+    if(process.env.SCREENSHOT_PATH){
+      await control(a=>a.class?.split(' ').includes('settings-button'),'this.click()');
+      assert(await ui("return [...this.querySelectorAll('.settings-options button')].every(button=>button.scrollHeight<=button.clientHeight&&button.scrollWidth<=button.clientWidth)"),'Russian setting options fit their controls');
+      writeFileSync(process.env.SCREENSHOT_PATH,Buffer.from((await page.call('Page.captureScreenshot',{format:'png'})).data,'base64'));
+    }
+    await control(a=>a['data-view']==='popover','this.click()');page=site;
+    await until(()=>worker.eval(`state(${tabId}).then(s=>s.view==='popover')`),'Return to popover');
+    await worker.eval(`toggle({id:${tabId}},'popover')`);await worker.eval(`openInspector({id:${tabId}})`);
+    await until(()=>ui("return this.getRootNode().host.lang==='ru'&&this.textContent.includes('Горячие клавиши в инспекте')").catch(()=>false),'Saved Russian survives reopening');
+    console.log('PASS: system Russian, saved language, EN/RU live switching, unchanged CSS/data/inspect, drafts, IBM Plex Serif metrics and panel synchronization');return;
+  }
+  if(process.env.HOTKEY_TEST){
+    const expected=process.env.HOTKEY_TEST==='mac'?['I','Esc','Return','Shift','Return','⌥ Option']:['I','Esc','Enter','Shift','Enter','Alt'];
+    const checkHints=async()=>{
+      await until(async()=>JSON.stringify(await control(a=>a.class?.split(' ').includes('shortcut-onboarding'),"return [...this.querySelectorAll('kbd')].map(k=>k.textContent)").catch(()=>null))===JSON.stringify(expected),'OS-specific key labels');
+      assert.equal(await control(a=>a.class?.split(' ').includes('shortcut-onboarding'),"return [...this.querySelectorAll('kbd')].every(k=>getComputedStyle(k).borderTopStyle==='solid'&&parseFloat(getComputedStyle(k).borderTopWidth)>0)"),true,'Every key has an outlined tag');
+    };
+    await checkHints();
+    assert(await control(a=>a.class?.split(' ').includes('shortcut-onboarding'),`return [...this.querySelectorAll('.table-row')].every(row=>{
+      const label=row.querySelector('dt'),key=row.querySelector('kbd'),style=getComputedStyle(label),bounds=row.getBoundingClientRect(),tag=key.getBoundingClientRect();
+      const line=parseFloat(style.lineHeight),center=label.getBoundingClientRect().top+parseFloat(style.paddingTop)+line/2;
+      if(Math.abs(center-(tag.top+tag.height/2))>0.5)return false;
+      const keyStyle=getComputedStyle(key);if(keyStyle.paddingTop!=='2px'||keyStyle.paddingBottom!=='2px')return false;
+      if(Math.abs(label.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom)-line)<0.5)return Math.abs((center-bounds.top)-(bounds.bottom-parseFloat(getComputedStyle(row).borderBottomWidth)-center))<0.5;
+      return true;
+    })`),'Tag center aligns with first text line and single-line row padding is symmetric');
+    assert(await control(a=>a.class?.split(' ').includes('shortcut-onboarding'),"const row=this.querySelectorAll('.table-row')[3],keys=[...row.querySelectorAll('kbd')].map(k=>k.getBoundingClientRect());return row.firstElementChild.textContent==='Select parent'&&row.lastElementChild.textContent==='Shift+Return'.replace('Return',"+JSON.stringify(process.env.HOTKEY_TEST==='mac'?'Return':'Enter')+")&&keys[0].top===keys[1].top"),'Description first, combination horizontal with plus');
+    if(process.env.SCREENSHOT_PATH){
+      const clip=await control(a=>a.class==='panel',"const r=this.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,scale:1}");
+      writeFileSync(process.env.SCREENSHOT_PATH,Buffer.from((await page.call('Page.captureScreenshot',{format:'png',clip})).data,'base64'));
+    }
+    await mode('use');
+    assert(await control(a=>a.class?.split(' ').includes('shortcut-onboarding'),"return !this.querySelector(':scope > p')"),'No onboarding subtitle');
+    await mode('inspect');
+    await page.eval("document.querySelector('#main').click()");
+    assert.equal(await control(a=>a.class==='panel',"return !!this.querySelector('.shortcut-onboarding')"),false,'Selection replaces onboarding with properties');
+    await page.call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    await page.call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    await checkHints();
+    const site=page;sitePage=site;
+    await control(a=>a.class?.split(' ').includes('settings-button'),'this.click()');
+    await control(a=>a['data-view']==='side-panel','this.click()');
+    const target=await until(async()=>(await targets()).find(t=>t.url.includes('/sidepanel.html?tabId='+tabId)),'Native panel');
+    sidePage=await CDP.connect(target.webSocketDebuggerUrl);page=sidePage;
+    await page.call('DOM.enable');await page.call('Runtime.enable');await checkHints();
+    console.log('PASS: '+process.env.HOTKEY_TEST+' shortcut onboarding, outlined keys, Use availability, selection, Escape and both views');return;
+  }
+  if(process.env.VIEW_PREFERENCE_TEST){
+    await worker.eval(`handle({type:'set-view',view:'popover'},{tab:{id:${tabId}},frameId:0})`);
+    assert.equal(await worker.eval("chrome.storage.local.get('designInspectView').then(s=>s.designInspectView)"),'popover','Popover choice is stored');
+    await worker.eval(`toggle({id:${tabId}},'popover')`);
+    await until(()=>page.eval("!document.querySelector('design-inspect-overlay')"),'Inspector closed');
+    await worker.eval(`openInspector({id:${tabId}})`);
+    await until(()=>worker.eval(`state(${tabId}).then(s=>s?.view==='popover')`),'Saved Popover reopened');
+    assert.equal(await worker.eval(`state(${tabId}).then(s=>s.mode)`),'use','Reopening resets to Use after Inspect');
+    assert.equal(await control(a=>a.class==='panel',"const r=this.getBoundingClientRect();return Math.abs(innerWidth-r.right-parseFloat(getComputedStyle(this).getPropertyValue('--di-space-viewport')))<1"),true,'Reopened Popover is on the right');
+    console.log('PASS: saved Popover choice survives closing and reopening');return;
+  }
+  if(process.env.MODE_SWITCH_TEST){
+    const site=page;sitePage=site;
+    const contexts=[undefined,await frameContext('same'),await frameContext('cross')];
+    for(const context of contexts)await site.eval("window.modeClicks=0;document.querySelector('button').onclick=()=>modeClicks++",context);
+    for(const view of ['popover','side-panel']){
+      if(view==='side-panel'){
+        await control(a=>a.class?.split(' ').includes('settings-button'),'this.click()');
+        await control(a=>a['data-view']==='side-panel','this.click()');
+        const target=await until(async()=>(await targets()).find(t=>t.url.includes('/sidepanel.html?tabId='+tabId)),'Native panel');
+        sidePage=await CDP.connect(target.webSocketDebuggerUrl);page=sidePage;
+        await page.call('DOM.enable');await page.call('Runtime.enable');await delay(200);
+      }
+      for(let i=0;i<10;i++)for(const next of ['use','inspect']){
+        await mode(next);
+        assert.equal(await control(a=>a.class?.split(' ').includes('inspect-toggle'),"return this.getAttribute('aria-pressed')"),String(next==='inspect'),view+': button switches to '+next);
+        await until(()=>worker.eval(`state(${tabId}).then(s=>s.mode==='${next}')`),view+': controller switches to '+next);
+        for(const context of contexts){
+          await delay(50);
+          const count=await site.eval("(()=>{const before=modeClicks;document.querySelector('button').click();return modeClicks-before;})()",context);
+          assert.equal(count,next==='use'?1:0,view+': '+next+' interaction, frame '+context);
+        }
+      }
+      for(const [key,code,keyCode]of [['Enter','Enter',13],[' ','Space',32]])for(const next of ['use','inspect']){
+        await control(a=>a.class?.split(' ').includes('inspect-toggle'),'this.focus()');
+        await page.call('Input.dispatchKeyEvent',{type:'keyDown',key,code,windowsVirtualKeyCode:keyCode});
+        await page.call('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode:keyCode});
+        await until(()=>worker.eval(`state(${tabId}).then(s=>s.mode==='${next}')`),view+': '+code+' switches to '+next);
+      }
+    }
+    console.log('PASS: repeated physical mode switches, keyboard activation and actual page/frame interaction');return;
+  }
   if(process.env.COMMENT_DROPDOWN_TEST||process.env.INSPECTOR_STATE_TEST||process.env.SITE_POPOVER_TEST||process.env.SITE_DIALOG_TEST) {
     const site=page;sitePage=site;
     const contexts=[['main',undefined],['same',await frameContext('same')],['cross',await frameContext('cross')]];
@@ -304,6 +484,8 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
     page=site;
     await until(()=>worker.eval(`state(${tabId}).then(s=>s?.view==='popover')`),'Return to popover');
     assert.equal(await ui("return this.querySelector('.selection-header').textContent.includes('button#main')"),true,'Selection preserved');
+    assert.equal(await ui("const r=this.getBoundingClientRect();return Math.abs(innerWidth-r.right-parseFloat(getComputedStyle(this).getPropertyValue('--di-space-viewport')))<1"),true,'Returning popover stays at the right edge');
+    assert.equal(await worker.eval("chrome.storage.local.get('designInspectView').then(s=>s.designInspectView)"),'popover','View switch saves Popover preference');
     assert.equal(await site.eval("getComputedStyle(document.querySelector('#main')).color"),'rgb(200, 20, 30)','Live edit preserved');
     assert.equal((await worker.eval(`reviewStore.run(${tabId},'get')`)).document.records.length,2,'Recording preserved');
     side.close();
@@ -345,7 +527,7 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
     assert.equal(await ui("return this.querySelector('.review-notes-title').textContent"),'Fix notes');
     assert.equal(await ui("return !!this.querySelector('.review-copy-all,.review-new')"),false,'Empty state omits actions');
     await ui("this.querySelector('[data-theme-choice=light]').click()");
-    await until(()=>page.eval("[...document.fonts].some(f=>f.family==='Design Inspect Notes Heading'&&f.status==='loaded')"),'Notes heading font loaded');
+    await until(()=>page.eval("[...document.fonts].some(f=>f.family==='Design Inspect IBM Plex Serif'&&f.status==='loaded')"),'Notes heading font loaded');
     assert(await ui("const t=this.querySelector('.review-notes-title'),s=getComputedStyle(t);return s.paddingLeft==='0px'&&s.paddingTop==='0px'"),'Notes title does not inherit property-heading padding');
     await shot('empty');
     await worker.eval(`chrome.scripting.executeScript({target:{tabId:${tabId}},func:()=>{Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{globalThis.__notesCopied=text;}}});}})`);
@@ -353,9 +535,13 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
     let state=await review(),first=state.document.id;
     await until(()=>ui("return [...this.querySelectorAll('.review-note-asset img')].every(img=>img.complete&&img.naturalWidth>0)"),'Packaged Figma icons loaded');
     assert.equal(await ui("return this.querySelector('.review-note-count').textContent"),'1','Combined edit count');
-    assert.equal(await ui("return this.querySelector('.review-card .review-note-asset').dataset.asset"),'record','Active note recording dot');
-    assert.match(await ui("return this.querySelector('.review-note-meta>span').textContent"),/^\d{2}\/\d{2}$/,'Date omits year');
-    assert.match(await ui("return this.querySelector('.review-note-time time').textContent"),/^\d{2}:\d{2}:\d{2}$/);
+    assert(await ui("const info=this.querySelector('.review-note-info'),count=info.querySelector('.review-note-count'),title=info.querySelector('.review-note-title'),icon=count.querySelector('img'),a=getComputedStyle(count),b=getComputedStyle(title);return info.firstElementChild.classList.contains('review-note-status')&&a.fontFamily===b.fontFamily&&a.fontSize===b.fontSize&&a.fontWeight===b.fontWeight&&icon.getBoundingClientRect().width===16&&icon.getBoundingClientRect().height===16"),'Status icon first, matching counter typography and 16px pencil');
+    assert(await ui("const prefix=this.querySelector('.review-note-prefix'),count=prefix.querySelector('.review-note-count'),title=this.querySelector('.review-note-title');return count.firstChild.nodeType===Node.TEXT_NODE&&count.lastElementChild.dataset.asset==='pencil'&&prefix.lastElementChild.textContent==='•'&&prefix.getBoundingClientRect().right<=title.getBoundingClientRect().left"),'Count precedes pencil icon and bullet before heading');
+    assert.equal(await ui("return this.querySelector('.review-note-status').dataset.asset"),'record','Active note recording dot');
+    assert.equal(await ui("return this.querySelector('.review-note-title').textContent"),'Recording','Active card has status heading');
+    assert(await ui("const title=this.querySelector('.review-note-title'),s=getComputedStyle(title),range=document.createRange();range.selectNodeContents(title.lastChild);return s.fontSize==='14px'&&s.fontWeight==='400'&&Math.abs(range.getBoundingClientRect().left-this.querySelector('.review-note-time').getBoundingClientRect().left)<0.5"),'Card title is 14px Regular and description aligns with its text');
+    assert.match(await ui("return this.querySelector('.review-note-time').textContent"),/^\d{2}:\d{2}:\d{2}, \d{2}\/\d{2}$/,'Last edit time precedes date with comma');
+    assert(await ui("return this.querySelector('.review-copy-all').hidden"),'Copy all hidden for active notes');
     for(const theme of ['light','dark']){
       await ui(`this.querySelector('[data-theme-choice=${theme}]').click()`);
       assert(await ui("const ref=getComputedStyle(this.querySelector('.eyedropper-button'));return [...this.querySelectorAll('.header-button')].every(b=>{const s=getComputedStyle(b);return s.backgroundColor===ref.backgroundColor&&s.color===ref.color})"),'Delete, Copy all and Start new reuse header colors in '+theme);
@@ -375,7 +561,12 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
     await control(a=>a.class?.includes('review-complete'),'this.click()');
     await until(async()=>(await review()).completed.some(d=>d.id===second),'Complete recording');
     assert.equal(await ui("return !!this.querySelector('.review-new,.review-complete,.review-compare')"),false,'Completed notes have no recording controls');
-    assert.equal(await ui("return this.querySelector('.review-card .review-note-asset').dataset.asset"),'folder','Completed folder icon');
+    assert.equal(await ui("return this.querySelector('.review-note-status').dataset.asset"),'folder','Completed folder icon');
+    assert(await ui("return [...this.querySelectorAll('.review-note-title')].every(title=>title.textContent==='Completed')&&this.querySelector('.review-copy-all').hidden"),'Completed headings and hidden batch copy');
+    await control(a=>a['data-language']==='ru','this.click()');
+    await until(()=>ui("return [...this.querySelectorAll('.review-note-title')].every(title=>title.textContent==='Завершены')"),'Russian completed headings');
+    await control(a=>a['data-language']==='en','this.click()');
+
     await editColor('green');const third=(await review()).document.id;assert.notEqual(third,second,'First subsequent edit starts a note automatically');
     await control(a=>a.class?.includes('review-more'),'this.click()');
     for(const theme of ['dark','light']) {
@@ -389,8 +580,7 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
     await until(async()=>!(await review()).document,'Delete active note');assert(!(await review()).completed.some(d=>d.id===third));
     await editColor('purple');assert.notEqual((await review()).document.id,third,'Editing after deletion starts a new note');
     const expectedAll=(await worker.eval(`reviewStore.run(${tabId},'export-all')`)).markdown;
-    await control(a=>a.class?.includes('review-copy-all'),'this.click()');
-    await until(async()=>(await copyText())===expectedAll,'Copy all in latest-first order');
+    assert(await ui("return this.querySelector('.review-copy-all').hidden"),'Copy all hidden with multiple notes');
     assert(expectedAll.indexOf('purple')<expectedAll.indexOf('blue'));
     await shot('active');
     // Seed additional completed notes through the same persisted model for overflow checks.
@@ -412,7 +602,7 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
     await until(()=>ui("return !this.querySelector('[data-status=recording]')"),'All notes completed');await shot('completed');
     await ui("this.style.height='400px'");
     await until(()=>ui("return this.querySelector('.reviews').getBoundingClientRect().height<=this.getBoundingClientRect().height*.3+1"),'Height cap follows panel resize');
-    console.log('PASS: Figma note assets, empty state, bottom placement, 30% cap, fixed header, copy/tooltip, copy all, Start new, complete, delete, automatic recording, overflow');return;
+    console.log('PASS: Figma note assets, empty state, bottom placement, 30% cap, fixed header, copy/tooltip, hidden batch copy, status headings, time/date, Start new, complete, delete, automatic recording, overflow');return;
   }
   if(process.env.SPACING_EDIT_TEST||process.env.SIDE_SPACING_TEST){
     if(process.env.SIDE_SPACING_TEST){
@@ -665,9 +855,9 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
       const shot=await page.call('Page.captureScreenshot',{format:'png',clip});writeFileSync(process.env.REVIEW_SCREENSHOT_PATH,Buffer.from(shot.data,'base64'));
     }
     await page.call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});
-    await until(()=>page.eval("getComputedStyle(document.querySelector('#review-target')).paddingTop==='16px'"),'Resize excludes desktop override');
+    await until(()=>page.eval("getComputedStyle(document.querySelector('#review-target')).paddingTop==='24px'"),'Resize preserves desktop override');
     await editValue('padding-top','12px');
-    saved=await review();assert.equal(saved.document.records.length,2);assert(saved.document.records.every(r=>r.parameters['padding-top'].original.computed==='16px'));
+    saved=await review();assert.equal(saved.document.records.length,1);assert(saved.document.records.every(r=>r.parameters['padding-top'].original.computed==='16px'));
     await page.eval("history.pushState({},'', '/settings')");
     await until(()=>page.eval("getComputedStyle(document.querySelector('#review-target')).paddingTop==='16px'"),'SPA URL clears prior overrides');
     await editValue('padding-top','8px');saved=await review();assert.equal(saved.document.id,documentId);assert(saved.document.records.some(r=>r.context.url.endsWith('/settings')));
@@ -678,7 +868,7 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
     await until(()=>control(a=>a.class==='panel',"return this.querySelector('.name')?.textContent.includes('inside')"),'Cross-origin selection');
     await editValue('padding-top','37px');assert.equal(await page.eval("getComputedStyle(document.querySelector('#inside')).paddingTop",cross),'37px');
     const exported=await worker.eval(`reviewStore.run(${tabId},'export',{id:${JSON.stringify(documentId)}})`);
-    assert(exported.markdown.includes('var(--space)'));assert(exported.markdown.includes('24px'));assert(exported.markdown.includes('12px'));assert(exported.markdown.includes('Use standard spacing \\| size.'));assert(exported.markdown.includes('Frame:'));
+    assert(exported.markdown.includes('var(--space)'));assert(!exported.markdown.includes('24px'));assert(exported.markdown.includes('12px'));assert(exported.markdown.includes('Use standard spacing \\| size.'));assert(exported.markdown.includes('Frame:'));
     const downloads=join(sandbox,'downloads');require('node:fs').mkdirSync(downloads);
     await page.call('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads});
     await control(a=>a.class?.includes('review-more'),'this.click()');
@@ -700,8 +890,8 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
     await worker.eval(`toggle({id:${tabId}},'popover')`);
     assert.equal((await review()).document.id,documentId);assert.equal(await page.eval("getComputedStyle(document.querySelector('#inside')).paddingTop",cross),'30px');
     await page.call('Page.reload');
-    await until(()=>page.eval("!!document.querySelector('#main') && !document.querySelector('design-inspect-overlay')"),'Reload clears preview');
-    await worker.eval(`toggle({id:${tabId}},'popover')`);assert.equal((await review()).document.id,documentId);
+    await until(()=>page.eval("!!document.querySelector('#main') && !!document.querySelector('design-inspect-overlay')"),'Reload restores inspector');
+    await mode('inspect');assert.equal((await review()).document.id,documentId);
     await until(()=>control(a=>a.class==='review-card',"return this.dataset.status==='recording'"),'Saved document card');
     await control(a=>a.class?.includes('review-complete'),'this.click()');
     await until(async()=>(await review()).completed.some(d=>d.id===documentId),'Stop completes document');
@@ -784,37 +974,37 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
     assert.equal(await control(chainButton,`return this.closest('.value-stack').querySelector('.token').textContent`),'control','Original variable stays in header');
     assert.equal(await control(chainButton,`return this.closest('.value-stack').querySelector('.token').getAttribute('aria-label')`),'Edit font-size','Variable name edits its typography property');
     assert.equal(await control(chainButton,`return this.getAttribute('aria-expanded')`),'false');
-    assert.equal(await control(chainButton,`return this.getRootNode().getElementById(this.getAttribute('aria-controls')).hidden`),true,'Chain starts collapsed');
+    assert.equal(await control(chainButton,`return this.closest('.value-stack').querySelector('.value-chain').hidden`),true,'Chain starts collapsed');
     await control(chainButton,'this.click()');
-    assert.equal(await control(chainButton,`return this.getRootNode().getElementById(this.getAttribute('aria-controls')).textContent`),'control →\u00a0calc(alias * scale) →\u00a0calc(base * scale)');
-    assert.equal(await control(chainButton,`return this.getRootNode().getElementById(this.getAttribute('aria-controls')).hidden`),false);
-    assert.equal(await control(chainButton,`return this.closest('.value-stack').querySelector('.value-descriptions').hidden`),true,'Chain disclosure does not open computed value');
-    await control(chainButton,`this.closest('.value-stack').querySelector('.value-toggle:not(.chain-toggle)').click()`);
-    assert.equal(await control(chainButton,`const d=this.closest('.value-stack').querySelector('.value-descriptions');return !d.hidden && d.textContent.includes('16px')`),true,'Eye independently reveals final value');
+    assert.equal(await control(chainButton,`return this.closest('.value-stack').querySelector('.value-chain').textContent`),'control →\u00a0calc(alias * scale) →\u00a0calc(base * scale)');
+    assert.equal(await control(chainButton,`return this.closest('.value-stack').querySelector('.value-chain').hidden`),false);
+    assert.equal(await control(chainButton,`return this.closest('.value-stack').querySelector('.value-descriptions').hidden`),false,'Eye opens chain and computed value together');
+    assert.equal(await control(chainButton,`return this.closest('.value-stack').querySelectorAll('.value-toggle').length`),1,'Single eye replaces separate chain button');
+    assert.equal(await control(chainButton,`const d=this.closest('.value-stack').querySelector('.value-descriptions');return !d.hidden && d.textContent.includes('16px')`),true,'Eye reveals final value with chain');
     await delay(600);
     assert.equal(await control(chainButton,`return this.getAttribute('aria-expanded')`),'true','Chain stays open during live refresh');
     await control(chainButton,'this.click()');
-    assert.equal(await control(chainButton,`return this.closest('.value-stack').querySelector('.value-descriptions').hidden`),false,'Closing chain keeps computed value visible');
+    assert.equal(await control(chainButton,`return this.closest('.value-stack').querySelector('.value-descriptions').hidden`),true,'Closing eye hides computed value too');
     await page.eval("document.querySelector('#token-target').style.fontSize='var(--base)'");
-    await until(async()=>!(await control(a=>a.class==='panel',`return [...this.querySelectorAll('.chain-toggle')].some(b=>b.dataset.chainToken==='var(--control)')`)),'Removed alias removes chain button');
-    assert.equal(await control(a=>a.class==='panel',`return [...this.querySelectorAll('.chain-toggle')].some(b=>b.dataset.chainToken==='var(--base)')`),false,'Terminal variable has no chain button');
+    await until(async()=>!(await control(a=>a.class==='panel',`return [...this.querySelectorAll('[data-chain-token]')].some(b=>b.dataset.chainToken==='var(--control)')`)),'Removed alias removes chain button');
+    assert.equal(await control(a=>a.class==='panel',`return [...this.querySelectorAll('[data-chain-token]')].some(b=>b.dataset.chainToken==='var(--base)')`),false,'Terminal variable has no chain button');
     await page.eval("document.querySelector('#token-target').style.fontSize='var(--control)';document.querySelector('#token-target').click()");
-    await until(async()=>await control(a=>a.class==='panel',`return [...this.querySelectorAll('.chain-toggle')].some(b=>b.dataset.chainToken==='var(--control)' && b.getAttribute('aria-expanded')==='false')`),'New selection resets chain');
+    await until(async()=>await control(a=>a.class==='panel',`return [...this.querySelectorAll('[data-chain-token]')].some(b=>b.dataset.chainToken==='var(--control)' && b.getAttribute('aria-expanded')==='false')`),'New selection resets chain');
     const crossContext=await frameContext('cross');
     await page.eval("document.querySelector('#inside').style.cssText='--alias:var(--base);--base:12px;padding:var(--alias);font-size:var(--alias)'",crossContext);
     await clickInside(crossContext);
-    await until(async()=>await control(a=>a.class==='panel',`return this.querySelector('.name')?.textContent.includes('#inside') && [...this.querySelectorAll('.chain-toggle')].some(b=>b.dataset.chainToken==='var(--alias)')`),'Frame variable selection');
+    await until(async()=>await control(a=>a.class==='panel',`return this.querySelector('.name')?.textContent.includes('#inside') && [...this.querySelectorAll('[data-chain-token]')].some(b=>b.dataset.chainToken==='var(--alias)')`),'Frame variable selection');
     const frameChain=a=>a['data-chain-token']==='var(--alias)';
-    await control(frameChain,'this.click()');
-    assert.equal(await control(frameChain,`return this.getRootNode().getElementById(this.getAttribute('aria-controls')).textContent`),'alias →\u00a0base','Chain survives frame snapshot');
+    await until(()=>control(frameChain,'this.click();return true').catch(()=>false),'Frame eye is ready');
+    assert.equal(await control(frameChain,`return this.closest('.value-stack').querySelector('.value-chain').textContent`),'alias →\u00a0base','Chain survives frame snapshot');
     await page.eval("{const t=document.querySelector('#token-target');t.style.setProperty('--font-root','14px/20px serif');t.style.setProperty('--font-ui','var(--font-root)');t.style.font='var(--font-ui)';t.click()}");
     await until(async()=>await control(a=>a.class==='panel',`return this.querySelectorAll('[data-chain-token="var(--font-ui)"]').length===1`),'Grouped typography has one chain control');
     const fontChain=a=>a['data-chain-token']==='var(--font-ui)';
     await control(fontChain,'this.click()');
-    assert.equal(await control(fontChain,`return this.getRootNode().getElementById(this.getAttribute('aria-controls')).textContent`),'font-ui →\u00a0font-root');
+    assert.equal(await control(fontChain,`return this.closest('.value-stack').querySelector('.value-chain').textContent`),'font-ui →\u00a0font-root');
     await control(a=>a['data-unit']==='rem',"this.click()");
     assert.equal(await control(fontChain,`return this.getAttribute('aria-expanded')`),'true','Unit update keeps chain open');
-    console.log('PASS: padding tooltip, original typography token, independent chain/eye, NBSP arrows, live/unit updates, cycles, frames and grouped typography');return;
+    console.log('PASS: padding tooltip, original typography token, combined chain/eye, NBSP arrows, live/unit updates, cycles, frames and grouped typography');return;
   }
   if(process.env.HOVER_UI_TEST){
     await worker.eval("globalThis.hoverDiagnostic=[];console.debug=(...args)=>hoverDiagnostic.push(args.join(' '))");
@@ -828,30 +1018,80 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
       const target=await until(async()=>(await targets()).find(t=>t.url.includes('/sidepanel.html?tabId='+tabId)),'Hover side panel');
       sidePage=await CDP.connect(target.webSocketDebuggerUrl);page=sidePage;await page.call('DOM.enable');await page.call('Runtime.enable');await delay(500);
     }
-    for(const [frameName,context]of contexts){
+    for(const [frameName,context]of contexts)for(const kind of ['css','mouseleave','mouseout','pointerleave','pointerout'])for(const transit of [false,true]){
+    const label=view+'/'+frameName+'/'+kind+'/'+(transit?'cross-page':'direct');
+    if(view==='side-panel')await until(async()=>control(a=>a.class?.split(' ').includes('inspect-toggle'),`return this.dataset.mode===${JSON.stringify(await worker.eval(`state(${tabId}).then(s=>s.mode==='use'?'inspect':'use')`))}`).catch(()=>false),'Native panel follows controller mode');
     if(await worker.eval(`state(${tabId}).then(s=>s.mode==='use')`))await mode('inspect');
     await delay(50);
     await site.eval(`{
-      const style=document.createElement('style');style.textContent='#hover-owner{position:fixed;left:20px;top:20px;width:150px;height:80px}#hover-hint{display:none;position:absolute;top:80px;width:150px;height:30px}#hover-owner:hover #hover-hint{display:block}';document.head.append(style);
-      const owner=document.createElement('div');owner.id='hover-owner';owner.textContent='Hover';const hint=document.createElement('div');hint.id='hover-hint';hint.textContent='Hint';owner.append(hint);document.body.append(owner);owner.onmouseenter=()=>hint.hidden=false;owner.onmouseleave=()=>hint.hidden=true;
+      const kind=${JSON.stringify(kind)},style=document.createElement('style');style.id='hover-style';
+      style.textContent='#hover-owner{position:fixed;left:20px;top:20px;width:150px;height:80px}#hover-hint{position:absolute;top:80px;width:150px;height:30px}'+(kind==='css'?'#hover-hint{display:none}#hover-owner:hover #hover-hint{display:block}':'#hover-hint[hidden]{display:none}');document.head.append(style);
+      const owner=document.createElement('div');owner.id='hover-owner';owner.textContent='Hover';const hint=document.createElement('div');hint.id='hover-hint';hint.textContent='Hint';hint.hidden=kind!=='css';owner.append(hint);document.body.append(owner);
+      if(kind!=='css'){owner.addEventListener(kind.startsWith('pointer')?'pointerenter':'mouseenter',()=>hint.hidden=false);owner.addEventListener(kind,()=>hint.hidden=true);}
     }`,context);
     const offset=frameName==='main'?{x:0,y:0}:await site.eval(`(()=>{const f=document.querySelector('#${frameName}'),r=f.getBoundingClientRect();return {x:r.left+f.clientLeft,y:r.top+f.clientTop}})()`);
-    await site.call('Input.dispatchMouseEvent',{type:'mouseMoved',x:50+offset.x,y:50+offset.y});
-    await site.eval("document.querySelector('#hover-owner').click()",context);
-    assert(await site.eval("document.querySelector('#hover-hint').getBoundingClientRect().width>0",context),'Hint opens: '+view+'/'+frameName);
     const point=await control(a=>a.class?.split(' ').includes('settings-button'),"const r=this.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}");
-    if(view==='side-panel')await site.call('Input.dispatchMouseEvent',{type:'mouseMoved',x:await site.eval('innerWidth+20'),y:50});
-    await page.call('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
-    await until(()=>site.eval("document.querySelector('#hover-hint').getBoundingClientRect().width>0",context),'CSS and event hint remains open over inspector: '+view+'/'+frameName).catch(async error=>{console.error(await worker.eval(`({pins:[...hoverPins.entries()],messages:hoverDiagnostic})`));throw error;});
-    assert(await site.eval("!document.querySelector('#hover-hint').hidden",context),'Mouseleave did not close hint');
-    await mode('use');
-    await until(()=>site.eval("document.querySelector('#hover-hint').getBoundingClientRect().width===0",context),'Use releases hover hint');
-    await site.eval("document.querySelector('#hover-owner').remove()",context);
+    const outside={x:200+offset.x,y:50+offset.y},source={x:50+offset.x,y:50+offset.y};
+    const viewportWidth=await site.eval('innerWidth');
+    const visible=()=>site.eval("document.querySelector('#hover-hint').getBoundingClientRect().width>0",context);
+    async function enterInspector(){
+      await site.call('Input.dispatchMouseEvent',{type:'mouseMoved',...source});
+      if(!transit)await site.eval("document.querySelector('#hover-owner').click()",context);
+      await until(visible,'Hint opens: '+label);
+      await delay(300);
+      if(transit){
+        // Real movement crosses other page elements, including the parent of an iframe.
+        for(const x of [180,190,200,210,220,230,240,250,260,270,280]){
+          await site.call('Input.dispatchMouseEvent',{type:'mouseMoved',x:x+offset.x,y:50+offset.y});await delay(30);
+        }
+      }
+      if(view==='side-panel')await site.call('Input.dispatchMouseEvent',{type:'mouseMoved',x:viewportWidth+20,y:50});
+      await page.call('Input.dispatchMouseEvent',{type:'mouseMoved',...point});
+      // The hint must stay open throughout panel interaction, beyond the transit grace period.
+      await delay(350);
+      assert(await visible(),'Hint remains over inspector: '+label);
     }
+    await enterInspector();
+    await site.call('Input.dispatchMouseEvent',{type:'mouseMoved',...outside});
+    await until(async()=>!await visible(),'Returning to page releases hint: '+label);
+    await until(()=>worker.eval(`!hoverPins.has(${tabId})`),'Returning to page releases CSS pin: '+label);
+    await enterInspector();
+    await mode('use');
+    await until(async()=>!await visible(),'Use releases hint: '+label);
+    await until(()=>worker.eval(`!hoverPins.has(${tabId})`),'Use releases CSS pin: '+label);
+    await site.eval("document.querySelector('#hover-owner').remove();document.querySelector('#hover-style').remove()",context);
+    }
+    console.log('PASS: hover retention in '+view+' across main/same/cross frames, CSS and all four leave events, direct/cross-page movement, return and Use');
     }
     await site.eval("window.dispatchEvent(new KeyboardEvent('keydown',{key:'P',code:'KeyP',altKey:true,shiftKey:true,bubbles:true}));window.dispatchEvent(new KeyboardEvent('keydown',{key:'P',code:'KeyP',altKey:true,metaKey:true,bubbles:true}))");
     assert.equal(await worker.eval(`state(${tabId}).then(s=>s.mode)`),'use','Removed P shortcuts do not enter Inspect');
-    console.log('PASS: CSS hover and JS mouseleave hints survive inspector interaction and release in Use');return;
+    await mode('inspect');
+    const closePoint=await control(a=>a.class?.split(' ').includes('settings-button'),"const r=this.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}");
+    const width=await site.eval('innerWidth');
+    await site.eval(`{
+      const style=document.createElement('style');style.textContent='#hover-owner{position:fixed;left:20px;top:20px;width:150px;height:80px;background:black}#hover-owner:hover{background:red}';document.head.append(style);
+      const owner=document.createElement('div');owner.id='hover-owner';owner.textContent='Hover';const hint=document.createElement('div');hint.id='hover-hint';hint.textContent='Hint';hint.style.cssText='position:fixed;left:200px;top:20px;width:150px;height:80px';hint.hidden=true;document.body.append(owner,hint);owner.onmouseenter=()=>hint.hidden=false;owner.onmouseleave=()=>hint.hidden=true;
+    }`);
+    async function enterClosingHint(){
+      await site.call('Input.dispatchMouseEvent',{type:'mouseMoved',x:50,y:50});await delay(300);
+      await site.call('Input.dispatchMouseEvent',{type:'mouseMoved',x:220,y:50});
+      await site.call('Input.dispatchMouseEvent',{type:'mousePressed',x:220,y:50,button:'left',clickCount:1});
+      await site.call('Input.dispatchMouseEvent',{type:'mouseReleased',x:220,y:50,button:'left',clickCount:1});
+      await site.call('Input.dispatchMouseEvent',{type:'mouseMoved',x:width+20,y:50});
+      await page.call('Input.dispatchMouseEvent',{type:'mouseMoved',...closePoint});await delay(350);
+      assert(await site.eval("!document.querySelector('#hover-hint').hidden && getComputedStyle(document.querySelector('#hover-owner')).backgroundColor==='rgb(255, 0, 0)'"),'Lifecycle hint is pinned');
+    }
+    await enterClosingHint();
+    await until(async()=>(await panelText()).includes('#hover-hint'),'A portal tooltip remains connected and selectable');
+    // Programmatic detach does not emit onDetach; replay Chrome's unexpected-detach event.
+    await worker.eval(`chrome.debugger.detach({tabId:${tabId}}).then(()=>debuggerDetached({tabId:${tabId}}))`);
+    await until(()=>site.eval("document.querySelector('#hover-hint').hidden && getComputedStyle(document.querySelector('#hover-owner')).backgroundColor==='rgb(0, 0, 0)'"),'Debugger detach releases CSS and JS hover');
+    await enterClosingHint();
+    await worker.eval(`handle({type:'close'},{tab:{id:${tabId}},frameId:0})`);
+    await until(()=>site.eval("document.querySelector('#hover-hint').hidden && getComputedStyle(document.querySelector('#hover-owner')).backgroundColor==='rgb(0, 0, 0)'"),'Closing inspector releases CSS and JS hover');
+    assert(await worker.eval(`!debuggerSessions.has(${tabId})&&!hoverPins.has(${tabId})&&!hoverReleaseTimers.has(${tabId})`),'Closing clears debugger, pins and timers');
+    for(const [,context]of contexts)assert(await site.eval("!document.querySelector('design-inspect-overlay')",context),'Closing removes every frame overlay');
+    console.log('PASS: 60 hover scenarios, debugger detach/reconnect, inspector close and cleanup');return;
   }
   if(process.env.HOVER_TEST) {
     await page.eval(`{
@@ -866,8 +1106,8 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
     await page.call('Input.dispatchMouseEvent',{type:'mouseMoved',x:50,y:50});
     await page.eval("document.querySelector('#hover-target').dataset.pointerout='';document.querySelector('#hover-target').dataset.pointerleave='';document.querySelector('#hover-target').dataset.mouseout='';document.querySelector('#hover-target').dataset.mouseleave=''");
     await page.call('Input.dispatchMouseEvent',{type:'mouseMoved',x:200,y:120});
-    assert.equal(await page.eval("getComputedStyle(document.querySelector('#hover-target')).backgroundColor"),'rgb(0, 0, 0)','Normal Inspect releases CSS hover');
-    for(const type of ['pointerout','pointerleave','mouseout','mouseleave'])assert.equal(await page.eval(`document.querySelector('#hover-target').dataset.${type}`),'left',`Normal Inspect delivers ${type}`);
+    await until(()=>page.eval("getComputedStyle(document.querySelector('#hover-target')).backgroundColor==='rgb(0, 0, 0)'"),'Normal Inspect releases CSS hover after settling on another element');
+    for(const type of ['pointerout','pointerleave','mouseout','mouseleave'])await until(()=>page.eval(`document.querySelector('#hover-target').dataset.${type}==='left'`),`Normal Inspect delivers ${type}`);
     // Exercise the pinned event path without attaching a second debugger to headless Chrome.
     await worker.eval(`send(${tabId},0,{type:'toggle-pinned-inspect',mode:'inspect',pinned:true})`);
     await page.call('Input.dispatchMouseEvent',{type:'mouseMoved',x:50,y:50});

@@ -20,6 +20,7 @@
   Element.prototype.attachShadow = function(options) {const shadow = attach.call(this,options); if(this.localName === 'design-inspect-overlay') inspectorRoot = shadow; return shadow;};
 </script>
 <script src="../design-tokens.js"></script>
+<script src="../i18n.js"></script>
 <script src="../figma-icons.js"></script>
 <script src="../geometry.js"></script>
 <script src="../css-values.js"></script>
@@ -35,10 +36,12 @@
   let copiedText;
   Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{copiedText=text;}}});
   async function run() {
+    assert(inspectorRoot.querySelector('.inspect-toggle').getAttribute('aria-pressed')==='false','Inspector starts in Use');
+    click(inspectorRoot.querySelector('.inspect-toggle'));
     click(trigger); await tick();
     const panel=inspectorRoot.querySelector('.panel');
-    for(let attempt=0;attempt<30 && ![...document.fonts].some(face=>face.family==='Design Inspect Google Sans Code');attempt++)await tick();
-    assert([...document.fonts].some(face=>face.family==='Design Inspect Google Sans Code' && face.status==='loaded'),'Bundled Google Sans Code is loaded');
+    for(let attempt=0;attempt<30 && ![...document.fonts].some(face=>face.family==='Design Inspect IBM Plex Mono');attempt++)await tick();
+    assert([...document.fonts].some(face=>face.family==='Design Inspect IBM Plex Mono' && face.status==='loaded'),'Bundled IBM Plex Mono is loaded');
     assert(getComputedStyle(panel).fontSize==='13px' && getComputedStyle(panel).lineHeight==='15.6px','13px / 120 percent panel typography');
     assert([...panel.querySelectorAll('*')].every(node=>parseFloat(getComputedStyle(node).fontSize)>=11),'11px minimum for all panel content');
     const inspectToggle=inspectorRoot.querySelector('.inspect-toggle');
@@ -70,7 +73,7 @@
       assert(actual.backgroundColor===expected.backgroundColor&&actual.color===expected.color,'Settings matches pipette active and pressed colors');
     }
     delete settings.dataset.pointerPressed;delete pipette.dataset.pointerPressed;pipette.setAttribute('aria-pressed','false');
-    assert([...menu.querySelectorAll('.settings-label')].map(n=>n.getAttribute('aria-label')).join(',')==='Units,Theme,View','Units, theme and view settings sections');
+    assert([...menu.querySelectorAll('.settings-label')].map(n=>n.getAttribute('aria-label')).join(',')==='Units,Theme,View,Language','Units, theme and view settings sections');
     const unitButtons=[...menu.querySelectorAll('[data-unit]')];
     const unitWidths=unitButtons.map(b=>b.getBoundingClientRect().width);
     for(const button of unitButtons){
@@ -86,18 +89,12 @@
     assert(menu.querySelector('[data-view]').dataset.view==='side-panel','Side panel comes first');
     assert(menu.querySelector('[data-view=side-panel]').getAttribute('aria-pressed')==='true','Side panel is selected by default');
     const optionStyle=getComputedStyle(menu.querySelector('[data-unit]'));
-    assert(optionStyle.fontFamily.includes('Design Inspect Notes Heading')&&optionStyle.fontSize==='16px'&&optionStyle.fontWeight==='500'&&optionStyle.lineHeight==='20px','Settings use the bundled stable Theme font');
-    for(let attempt=0;attempt<30&&![...document.fonts].some(face=>face.family==='Design Inspect Notes Heading'&&face.status==='loaded');attempt++)await tick();
-    assert([...document.fonts].some(face=>face.family==='Design Inspect Notes Heading'&&face.status==='loaded'),'Bundled stable Theme font loaded');
+    assert(optionStyle.fontFamily.includes('Design Inspect IBM Plex Sans')&&optionStyle.fontSize==='14px'&&optionStyle.fontWeight==='400'&&optionStyle.lineHeight==='20px','Settings use the bundled stable Theme font');
+    for(let attempt=0;attempt<30&&![...document.fonts].some(face=>face.family==='Design Inspect IBM Plex Serif'&&face.status==='loaded');attempt++)await tick();
+    assert([...document.fonts].some(face=>face.family==='Design Inspect IBM Plex Serif'&&face.status==='loaded'),'Bundled stable Theme font loaded');
     const fontCanvas=document.createElement('canvas'),fontContext=fontCanvas.getContext('2d');
-    fontContext.font='500 16px "Design Inspect Notes Heading"';
-    for(const [key,text]of [['systemLabel','System'],['themeLabel','Theme']]){
-      const reference=document.createElement('span');reference.innerHTML=designInspectFigmaIcons[key];menu.append(reference);
-      const bounds=reference.querySelector('svg').getBBox(),metrics=fontContext.measureText(text);
-      assert(Math.abs(metrics.actualBoundingBoxLeft+metrics.actualBoundingBoxRight-bounds.width)<.2,'Rendered '+text+' ink width: '+(metrics.actualBoundingBoxLeft+metrics.actualBoundingBoxRight)+'; stable SVG: '+bounds.width);
-      assert(Math.abs(metrics.actualBoundingBoxAscent+metrics.actualBoundingBoxDescent-bounds.height)<.2,'Rendered '+text+' ink height: '+(metrics.actualBoundingBoxAscent+metrics.actualBoundingBoxDescent)+'; stable SVG: '+bounds.height);
-      reference.remove();
-    }
+    fontContext.font='500 16px "Design Inspect IBM Plex Serif"';
+    assert(fontContext.measureText('Типографика').width>0,'IBM Plex Serif renders Cyrillic headings');
     const headingStyle=getComputedStyle(menu.querySelector('.settings-label'));
     assert([...menu.querySelectorAll('.settings-label')].every(label=>{const style=getComputedStyle(label);return style.fontFamily===headingStyle.fontFamily&&style.fontSize===headingStyle.fontSize&&style.fontWeight===headingStyle.fontWeight&&style.lineHeight===headingStyle.lineHeight}),'All settings group headings use one typography');
     assert([...menu.querySelectorAll('[data-unit]')].every(option=>option.querySelectorAll('.figma-icon').length===0&&option.lastChild.nodeType===Node.TEXT_NODE),'Unit labels use the shared segment text style');
@@ -127,20 +124,17 @@
     assert(preview && preview.getBoundingClientRect().width===14 && preview.getBoundingClientRect().height===14 && getComputedStyle(preview).borderRadius==='50%', 'Shared 14px round color preview');
     const colorStack=preview.closest('.table-row');
     assert(colorStack.querySelector('.value-descriptions').hidden,'Computed variable descriptions hidden initially');
-    assert(colorStack.querySelector('.value-toggle:not(.chain-toggle)').getAttribute('aria-expanded')==='false','Eye starts inactive');
-    click(colorStack.querySelector('.value-toggle:not(.chain-toggle)'));
-    assert(!colorStack.querySelector('.value-descriptions').hidden && colorStack.querySelector('.value-toggle:not(.chain-toggle)').getAttribute('aria-expanded')==='true','Eye reveals computed descriptions');
-    assert(getComputedStyle(colorStack.querySelector('.value-toggle:not(.chain-toggle)')).color==='rgb(2, 71, 222)','Open description turns eye blue');
+    assert(colorStack.querySelector('.value-toggle').getAttribute('aria-expanded')==='false','Eye starts inactive');
+    click(colorStack.querySelector('.value-toggle'));
+    assert(!colorStack.querySelector('.value-descriptions').hidden && colorStack.querySelector('.value-toggle').getAttribute('aria-expanded')==='true','Eye reveals computed descriptions');
+    assert(getComputedStyle(colorStack.querySelector('.value-toggle')).color==='rgb(2, 71, 222)','Open description turns eye blue');
     assert(colorStack.querySelector('.token').getBoundingClientRect().left===colorStack.querySelector('.actual').getBoundingClientRect().left, 'Color description aligned with token text');
     assert(colorStack.querySelector('.actual').getBoundingClientRect().top>colorStack.querySelector('.token').getBoundingClientRect().top, 'Computed value beneath token');
-    const chainAction=colorStack.querySelector('.chain-toggle');
-    if(chainAction){
-      click(chainAction);
-      assert(chainAction.getAttribute('aria-expanded')==='true' && getComputedStyle(chainAction).color==='rgb(2, 71, 222)','Chain control changes color independently');
-      assert(getComputedStyle(colorStack.querySelector('.value-descriptions')).borderTopWidth==='1px','Separator appears between two open descriptions');
-      click(chainAction);
-      assert(getComputedStyle(colorStack.querySelector('.value-descriptions')).borderTopWidth==='0px','Separator disappears when chain closes');
-    }
+    assert(colorStack.querySelectorAll('.value-toggle').length===1,'One eye disclosure per variable');
+    const chain=colorStack.querySelector('.value-chain');
+    if(chain)assert(!chain.hidden,'Eye reveals chain with computed values');
+    click(colorStack.querySelector('.value-toggle'));
+    assert(colorStack.querySelector('.value-descriptions').hidden&&(!chain||chain.hidden),'Eye collapses both details');
     const actions=colorStack.querySelector('.value-actions').getBoundingClientRect(),valueBox=colorStack.querySelector('.table-value').getBoundingClientRect();
     assert(Math.abs(actions.right-(valueBox.right-12))<.1,'Actions align to far right of value row');
 

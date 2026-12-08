@@ -10,7 +10,7 @@ Design Inspect helps designers manually check a live website's geometry and styl
 
 | Specification | Scope | Implementation |
 | --- | --- | --- |
-| [Inspector session](specs/inspector-session/spec.md) | Local installation, bundled Inter, fixed header, horizontal resize, segmented controls, cleanup and privacy. | `manifest.json`, `background.js`, `inspect.js`, `fonts/` |
+| [Inspector session](specs/inspector-session/spec.md) | Local installation, bundled IBM Plex fonts, fixed header, horizontal resize, segmented controls, cleanup and privacy. | `manifest.json`, `background.js`, `inspect.js`, `fonts/` |
 | [Element selection](specs/element-selection/spec.md) | Hover, single/multiple selection, DOM attributes, hierarchy list/shortcuts and disconnected elements. | `inspect.js` |
 | [CSS inspection](specs/css-inspection/spec.md) | Read-only properties, authored variables, computed values and source limitations. | `inspect.js`, `css-values.js` |
 | [Box model](specs/box-model/spec.md) | Margin/stroke/padding diagram, stacked side units, nested corner radii, content dimensions and live spacing fills. | `inspect.js`, `spacing.js`, `box-model.js` |
@@ -36,7 +36,7 @@ CSS source lookup is best-effort. Computed styles and rectangular bounds provide
 | `tests/browser.html` | Standalone browser checks for variable display, units, box-model sides/content size, focus/dropdown preservation and cleanup. |
 | `CHROME_BIN=/path/to/chrome node tests/extension.cjs` | Real extension checks for midpoint anchors, dashed guides, orange/white styling, zero suppression, same/cross-origin frames, shared panel, missing-host list, units, box model, shortcuts, Alt state, modes, dynamic attachment/removal and cleanup. |
 
-Not every scenario has a dedicated automated assertion. Nested-frame enumeration, frame navigation and advanced cascade behavior should not be described as comprehensively tested. The extension integration test pre-grants localhost in a temporary test-only manifest; it does not automate Chrome's native host-permission approval dialog. It does verify binary Inter loading under font-src 'none', pinned-header scrolling, native horizontal resizing and hierarchy navigation within an iframe.
+Not every scenario has a dedicated automated assertion. Nested-frame enumeration, frame navigation and advanced cascade behavior should not be described as comprehensively tested. The extension integration test pre-grants localhost in a temporary test-only manifest; it does not automate Chrome's native host-permission approval dialog. It does verify binary IBM Plex font loading under font-src 'none', pinned-header scrolling, native horizontal resizing and hierarchy navigation within an iframe.
 
 Validate the specifications with:
 
