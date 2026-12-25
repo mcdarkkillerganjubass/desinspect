@@ -124,7 +124,7 @@
       if(value&&/var\(/.test(value))return {value,declaration:'font',element:el,style:group.base};
     }
     function reset(el,p){const previous=target(el,p);for(const item of previous?.autoStyles||[])if(target(el,item.property)?.automaticFor===p)reset(el,item.property);if(p.startsWith('@')){attributes.get(el)?.get(p.slice(1))?.contexts.delete(active);render();return;}state(el,p).targets.get(p)?.delete(active);render();}
-    function restore(records,context,readSource){
+    function restore(records,context,createSourceReader){
       const pending=[],latest=new Map();
       for(const record of [...records].sort((a,b)=>(a.updatedAt||0)-(b.updatedAt||0))){
         if(record.context.url!==context.url||record.context.frameUrl!==context.frameUrl)continue;
@@ -139,6 +139,7 @@
         const el=matches[0];
         if(matches.length!==1||el.localName!==identity.tag||(identity.text&&el.textContent.trim().slice(0,200)!==identity.text)){lost=true;continue;}
         const compatible=[];
+        const readSource=createSourceReader();
         for(const [p,value]of Object.entries(parameters)){
           try{
             const original=value.original;
@@ -153,7 +154,7 @@
         }
         // Validate every baseline before applying shorthands or their dependent longhands.
         for(const [p,value]of compatible.sort((a,b)=>a[0].split('-').length-b[0].split('-').length))try{
-          const prepared=prepare(el,p,value.target.expression,readSource);prepared.original=value.original;
+          const prepared=prepare(el,p,value.target.expression,(node,property)=>createSourceReader()(node,property));prepared.original=value.original;
           if(value.automaticFor)prepared.automaticFor=value.automaticFor;
           commit(el,p,prepared);
         }catch{lost=true;}
@@ -161,11 +162,13 @@
       return pending;
     }
     function clear(){after=false;render();elements.clear();attributes.clear();after=true;lost=false;}
-    function count(){
+    function reconcile(){
       if([...attributes].some(([el,values])=>!el.isConnected||[...values].some(([name,s])=>el.getAttribute(name)!==s.expected))||[...elements].some(([el,groups])=>!el.isConnected||[...groups].some(([key,s])=>!s.lost&&JSON.stringify(entries(el.style,key))!==s.expected)))render();
+    }
+    function count(){
       let n=0;for(const values of attributes.values())for(const s of values.values())if(s.contexts.has(active))n++;for(const groups of elements.values())for(const s of groups.values())if(!s.lost)for(const contexts of s.targets.values())if(contexts.has(active))n++;return n;
     }
-    return {setContext,compare,target,prepare,commit,reset,clear,count,fontSource,preview,restore,get lost(){return lost;}};
+    return {setContext,compare,target,prepare,commit,reset,clear,count,reconcile,fontSource,preview,restore,get lost(){return lost;}};
   }
   const api={create,properties};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.designInspectOverrides=api;

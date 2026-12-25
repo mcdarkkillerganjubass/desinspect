@@ -6,15 +6,15 @@
       .review-notes-header { display:flex; align-items:center; justify-content:space-between; flex:none; min-height:28px; padding:var(--di-space-related) 0; gap:var(--di-space-related); }
       .reviews.is-empty .review-notes-header { min-height:32px; }
       .reviews.is-empty.is-compact .review-notes-header { min-height:20px; padding:0; }
-      .review-notes-title { margin:0; padding:0; font:var(--di-font-weight-medium) var(--di-font-size-heading)/var(--di-font-line-height-heading) var(--di-font-family-notes-heading); color:var(--di-color-text-primary); }
+      .review-notes-title { margin:0; padding:0; font:var(--di-font-weight-medium) var(--di-font-size-control)/var(--di-font-line-height-heading) var(--di-font-family-notes-heading); color:var(--di-color-text-primary); }
       .review-notes-header-actions,.review-note-actions { display:flex; align-items:center; flex:none; gap:var(--di-space-related); }
       .review-notes-list { display:flex; flex-direction:column; gap:var(--di-space-inline-tight); min-height:0; overflow-y:auto; overscroll-behavior:contain; }
       .reviews .review-card { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; flex:none; gap:var(--di-space-related); padding:var(--di-space-related) var(--di-space-related) var(--di-space-related) var(--di-space-group); margin:0; border-radius:var(--di-radius-popover); background:var(--di-color-surface-section); }
       .review-note-info { flex:1 0 auto; display:grid; grid-template-columns:var(--di-size-icon) auto minmax(0,1fr); column-gap:var(--di-space-related); min-width:0; padding-top:var(--di-space-label-offset); }
       .review-note-status { grid-column:1; grid-row:1; align-self:center; }
-      .review-note-prefix { grid-column:2; grid-row:1; display:flex; align-items:center; gap:var(--di-space-related); color:var(--di-color-text-secondary); font:var(--di-font-weight-regular) var(--di-font-size-control)/var(--di-font-line-height-heading) var(--di-font-family-notes-heading); }
-      .review-card>.review-note-actions { margin-left:auto; }
-      .review-note-title { grid-column:3; grid-row:1; display:flex; align-items:center; gap:var(--di-space-related); margin:0; font:var(--di-font-weight-regular) var(--di-font-size-control)/var(--di-font-line-height-heading) var(--di-font-family-notes-heading); }
+      .review-note-prefix { grid-column:2; grid-row:1; display:flex; align-items:center; gap:var(--di-space-related); color:var(--di-color-text-secondary); font:var(--di-font-note-title); }
+      .review-card>.review-note-actions { margin-left:0; }
+      .review-note-title { grid-column:3; grid-row:1; display:flex; align-items:center; gap:var(--di-space-related); margin:0; font:var(--di-font-note-title); }
       .review-note-time { white-space:nowrap; }
       .review-note-meta { grid-column:3; grid-row:2; display:flex; flex-wrap:wrap; align-items:center; gap:var(--di-space-group); color:var(--di-color-text-secondary); font:var(--di-font-caption); }
       .review-note-count { display:flex; align-items:center; gap:var(--di-space-related); }
@@ -156,26 +156,46 @@
       button('Delete',async()=>{closeMenu();await operation('delete',{id:doc.id});closeEditor();refresh();},menu).setAttribute('role','menuitem');
       menu.hidden=false;const r=anchor.getBoundingClientRect();menu.style.left=Math.max(8,Math.min(r.right-menu.offsetWidth,innerWidth-menu.offsetWidth-8))+'px';menu.style.top=Math.max(8,Math.min(r.bottom+4+menu.offsetHeight>innerHeight-8?r.top-menu.offsetHeight-4:r.bottom+4,innerHeight-menu.offsetHeight-8))+'px';
     }
+    let headerState;
     function renderCards(){
-      closeMenu();const scrollTop=list.scrollTop;list.replaceChildren();notesHeader.replaceChildren();
+      const scrollTop=list.scrollTop;
       const active=data.document?.status==='recording'?data.document:null;
       const completed=[...(data.completed||[])];if(data.document?.status==='completed'&&!completed.some(d=>d.id===data.document.id))completed.push(data.document);
       completed.sort((a,b)=>b.updatedAt-a.updatedAt||b.createdAt-a.createdAt);
       const docs=[...(active?[active]:[]),...completed];cards.classList.toggle('has-active',!!active);cards.classList.toggle('is-empty',!docs.length);
+      const state=active?'active':docs.length?'completed':'empty';
+      if(headerState!==state){
+      headerState=state;notesHeader.replaceChildren();
       const title=document.createElement('h3');title.className='review-notes-title';title.textContent='Fix notes';notesHeader.append(title);
       const actions=document.createElement('div');actions.className='review-notes-header-actions';notesHeader.append(actions);
       if(docs.length){const copyAll=noteButton('Copy all','copyAll',async()=>copyFixes(await exported(),copyAll),actions,true);copyAll.classList.add('review-copy-all');copyAll.hidden=true;}
       if(active){const start=noteButton('Start new',null,async()=>{await operation('new');closeEditor();refresh();},actions,true);start.classList.add('review-new');}
-      if(!docs.length){const empty=document.createElement('p');empty.className='review-notes-empty';empty.textContent='Change any object via plugin to start fix note. It collects all the fixes across the browser tab to send them to ur dev or AI in structured md. file';list.append(empty);}
-      for(const doc of docs){
+      }
+      const existing=new Map([...list.children].filter(node=>node.dataset.reviewId).map(node=>[node.dataset.reviewId,node]));
+      for(const node of [...list.children])if(!node.dataset.reviewId)node.remove();
+      if(!docs.length){const empty=document.createElement('p');empty.className='review-notes-empty';empty.textContent='Your fix recordings will be stored here';list.append(empty);}
+      for(const [index,doc] of docs.entries()){
+        const previous=existing.get(doc.id);
+        const n=model.counts(doc),total=String(n.parameters+n.comments);
+        if(previous && previous.dataset.status===doc.status){
+          const count=previous.querySelector('.review-note-count');
+          if(count.firstChild.data!==total){count.firstChild.data=total;count.setAttribute('aria-label',total+' edits');}
+          const clock=previous.querySelector('time');
+          if(clock.dateTime!==new Date(doc.updatedAt).toISOString())setClock(clock,doc.updatedAt);
+          const toggle=previous.querySelector('.review-compare');
+          if(toggle && toggle.getAttribute('aria-checked')!==String(after)){
+            const label=after?'Show before':'Show after';
+            toggle.textContent=label;toggle.title=label;toggle.setAttribute('aria-label',label);toggle.setAttribute('aria-checked',String(after));
+          }
+          if(list.children[index]!==previous)list.insertBefore(previous,list.children[index]||null);
+          existing.delete(doc.id);continue;
+        }
         const recording=doc===active,card=document.createElement('section');card.className='review-card';card.dataset.reviewId=doc.id;card.dataset.status=doc.status;card.setAttribute('aria-label',recording?'Active fix note':'Completed fix note');
         const info=document.createElement('div');info.className='review-note-info';
         const heading=document.createElement('h4');heading.className='review-note-title';heading.textContent=recording?'Recording':'Completed';const statusIcon=asset(recording?'record':'folder');statusIcon.classList.add('review-note-status');
         const meta=document.createElement('div');meta.className='review-note-meta';
-        const value=new Date(doc.updatedAt),clock=document.createElement('time');clock.className='review-note-time';clock.dateTime=value.toISOString();
-        const date=String(value.getDate()).padStart(2,'0')+'/'+String(value.getMonth()+1).padStart(2,'0');
-        clock.textContent=value.toLocaleTimeString('en-GB',{hour12:false})+', '+date;
-        const count=document.createElement('span');count.className='review-note-count';const n=model.counts(doc);count.setAttribute('aria-label',`${n.parameters+n.comments} edits`);count.append(document.createTextNode(String(n.parameters+n.comments)),asset('pencil'));const prefix=document.createElement('span');prefix.className='review-note-prefix';const separator=document.createElement('span');separator.textContent='•';separator.setAttribute('aria-hidden','true');prefix.append(count,separator);meta.append(clock);info.append(statusIcon,prefix,heading,meta);card.append(info);
+        const clock=document.createElement('time');clock.className='review-note-time';setClock(clock,doc.updatedAt);
+        const count=document.createElement('span');count.className='review-note-count';count.setAttribute('aria-label',`${total} edits`);count.append(document.createTextNode(total),asset('pencil'));const prefix=document.createElement('span');prefix.className='review-note-prefix';const separator=document.createElement('span');separator.textContent='•';separator.setAttribute('aria-hidden','true');prefix.append(count,separator);meta.append(clock);info.append(statusIcon,prefix,heading,meta);card.append(info);
         const controls=document.createElement('div');controls.className='review-note-actions';card.append(controls);
         if(recording){
           const toggle=noteButton(after?'Show before':'Show after',null,()=>compare(!after),controls,true);toggle.classList.add('review-compare');toggle.setAttribute('role','switch');toggle.setAttribute('aria-checked',String(after));
@@ -183,8 +203,9 @@
         }
         const copy=noteButton('Copy','copy',async()=>copyFixes(await exported(doc.id),copy),controls);copy.classList.add('review-copy');
         const moreButton=noteButton('More','more',()=>more(doc,moreButton),controls);moreButton.classList.add('review-more');moreButton.setAttribute('aria-haspopup','menu');moreButton.setAttribute('aria-expanded','false');
-        list.append(card);
+        list.insertBefore(card,list.children[index]||null);
       }
+      for(const obsolete of existing.values()){if(obsolete.contains(openMenuButton))closeMenu();obsolete.remove();}
       if(recoverable)button('Export unsaved changes',()=>download(recoverable),list);
       list.scrollTop=scrollTop;limitHeight();
     }
@@ -193,7 +214,12 @@
       if(!result)return;
       data=result;recoverable=null;status.textContent='';renderCards();
     }
-    function view(value){after=value;renderCards();}
+    function setClock(clock,timestamp){
+      const value=new Date(timestamp);clock.dateTime=value.toISOString();
+      const date=String(value.getDate()).padStart(2,'0')+'/'+String(value.getMonth()+1).padStart(2,'0');
+      clock.textContent=value.toLocaleTimeString('en-GB',{hour12:false})+', '+date;
+    }
+    function view(value){if(after!==value){after=value;renderCards();}}
     function position(anchor){
       const r=anchor.getBoundingClientRect();editor.style.left=Math.max(8,Math.min(r.left,innerWidth-editor.offsetWidth-8))+'px';const top=r.bottom+4+editor.offsetHeight<=innerHeight-8?r.bottom+4:r.top-editor.offsetHeight-4;editor.style.top=Math.max(8,Math.min(top,innerHeight-editor.offsetHeight-8))+'px';
     }
@@ -296,7 +322,7 @@
     shadow.addEventListener('scroll',positionSuggestions,true);
     window.addEventListener('resize',positionSuggestions);
     shadow.addEventListener('keydown',event=>{if(event.key==='Escape')closeMenu();});
-    assets().then(result=>{if(disposed)return;if(!result?.icons)throw Error('Note icons are unavailable.');for(const [name,svg]of Object.entries(result.icons))iconUrls[name]=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));shadow.querySelectorAll('.review-note-asset').forEach(loadAsset);renderCards();}).catch(error=>{if(!disposed)status.textContent=error.message;});
+    assets().then(result=>{if(disposed)return;if(!result?.icons)throw Error('Note icons are unavailable.');for(const [name,svg]of Object.entries(result.icons))iconUrls[name]=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));shadow.querySelectorAll('.review-note-asset').forEach(loadAsset);}).catch(error=>{if(!disposed)status.textContent=error.message;});
     request('get').then(update).catch(error=>{status.textContent=error.message;});
     return {destroy(){disposed=true;shadow.removeEventListener('scroll',positionSuggestions,true);window.removeEventListener('resize',positionSuggestions);notesObserver.disconnect();clearTimeout(copyTimer);for(const url of Object.values(iconUrls))URL.revokeObjectURL(url);},open,controls,comment,update,view,focused,selected,get after(){return after;}};
   }

@@ -3,7 +3,7 @@ importScripts('review.js');
 importScripts('i18n.js');
 const reviewStore=designInspectReview.createStore(chrome);
 const channel = "design-inspect";
-const files = ["design-tokens.js", "i18n.js", "figma-icons.js", "geometry.js", "css-values.js", "layout-icons.js", "spacing.js", "box-model.js", "review.js", "review-overrides.js", "review-panel.js", "inspect.js"];
+const files = ["design-tokens.js", "i18n.js", "figma-icons.js", "geometry.js", "css-values.js", "layout-icons.js", "spacing.js", "box-model.js", "review.js", "review-overrides.js", "review-panel.js", "inspector-platform.js","inspector-overlay.js","inspector-ui.js","inspect.js"];
 const notifyPanel = (tabId, message) => chrome.runtime.sendMessage({channel:'design-inspect-panel', tabId, ...message}).catch(() => null);
 const send = (tabId, frameId, message) => {
   if(frameId===0 && ['review-updated','review-clear','review-view','review-reset-preview','destroy'].includes(message.type))notifyPanel(tabId,message);

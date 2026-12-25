@@ -296,3 +296,5 @@ Click the numeric margin, padding, or gap badge on the selected element’s page
 Empty inspector states show keyboard shortcuts as outlined key tags, using macOS Option/Return/Shift labels or Windows Alt/Enter/Shift labels. Descriptions appear in the left table column and outlined keys in the right; combinations stay horizontal with + separators. Run `HOTKEY_TEST=mac node tests/extension.cjs` and `HOTKEY_TEST=win node tests/extension.cjs` to check both label sets and panel views.
 
 Run `OVERRIDE_RESTORE_TEST=1 node tests/extension.cjs` for resize persistence, reload replay, conflict resets and editing after a conflict.
+
+Run `RENDER_TEST=1 node tests/extension.cjs` to count overlay updates over 600 ms in Use mode, with a stationary selection, during pointer movement and during animation. To collect V8 coverage for scripts injected into the inspected tab, set `UI_COVERAGE` to an output JSON path, for example `UI_COVERAGE=/tmp/inspect-render.json RENDER_TEST=1 node tests/extension.cjs`. For Node-side coverage, run `node --experimental-test-coverage --test-coverage-include='*.js' --test *.test.cjs tests/frame-access.cjs tests/mode-sync.cjs tests/side-panel.cjs`.

@@ -59,7 +59,7 @@ Granting access SHALL trigger a new attachment attempt without reloading the web
 - **AND** the panel control allows retry while the existing inspector remains active
 
 ### Requirement: Explicit permission lifetime and localization
-Additional host permissions SHALL be governed by Chrome's persistent site-access controls and remain independently revocable. The inspection panel SHALL use English labels. Chrome SHALL control the language and presentation of its native permission prompt.
+Additional host permissions SHALL be governed by Chrome's persistent site-access controls and remain independently revocable. The iframe access control SHALL be localized with the inspector and SHALL identify that it grants iframe viewing/inspection access. Chrome SHALL control the language and presentation of its native permission prompt.
 
 #### Scenario: Reopen an already permitted host
 - **WHEN** a later session encounters a frame covered by a retained host grant

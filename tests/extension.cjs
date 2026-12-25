@@ -20,13 +20,13 @@ class CDP {
   close() {this.socket.close();}
 }
 const sandbox = mkdtempSync(join(tmpdir(),'design-inspect-test-'));
-let chrome, page, worker, sidePage, sitePage;
+let chrome, page, worker, sidePage, sitePage, coveragePage;
 let restoreFixtureChanged=false;
 const sockets = new Set();
 const makeServer = () => {
   const server = createServer((req,res) => {
     const pathname=new URL(req.url,'http://localhost').pathname;
-    const fixtureFiles=['design-tokens.js','i18n.js','figma-icons.js','geometry.js','css-values.js','layout-icons.js','spacing.js','box-model.js','inspect.js'];
+    const fixtureFiles=['design-tokens.js','i18n.js','figma-icons.js','geometry.js','css-values.js','layout-icons.js','spacing.js','box-model.js','inspector-platform.js','inspector-overlay.js','inspector-ui.js','inspect.js'];
     if(pathname==='/browser.html'||fixtureFiles.some(file=>pathname==='/'+file)||['/assets/icons/settings.svg','/fonts/IBMPlexMono-Regular.ttf','/fonts/IBMPlexMono-Medium.ttf','/fonts/IBMPlexMono-Bold.ttf','/fonts/IBMPlexSerif-Medium.ttf','/fonts/IBMPlexSerif-Regular.ttf','/fonts/IBMPlexSans.ttf'].includes(pathname)){
       const file=pathname==='/browser.html'?'tests/browser.html':pathname.slice(1);
       res.setHeader('Content-Type',pathname.endsWith('.js')?'application/javascript':pathname.endsWith('.html')?'text/html':'application/octet-stream');res.end(readFileSync(join(repo,file)));return;
@@ -55,7 +55,7 @@ async function panelNode(selector) {
   }
 }
 async function control(selector, expression) {
-  return (await page.call('Runtime.callFunctionOn',{objectId:await panelNode(selector),functionDeclaration:`function(){${expression}}`,returnByValue:true})).result.value;
+  return (await page.call('Runtime.callFunctionOn',{objectId:await panelNode(selector),functionDeclaration:`function(){${expression}}`,awaitPromise:true,returnByValue:true})).result.value;
 }
 async function clickNoteMenu(label) {
   const rect=await control(a=>a.class?.split(' ').includes('review-note-menu'),`const b=[...this.querySelectorAll('button')].find(b=>b.textContent===${JSON.stringify(label)}),r=b.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};`);
@@ -92,7 +92,7 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
   // Only the test copy pre-grants localhost; 127.0.0.1 stays denied.
   manifest.host_permissions=process.env.EYEDROPPER_TEST?['<all_urls>']:['http://localhost/*'];
   writeFileSync(join(extension,'manifest.json'),JSON.stringify(manifest));
-  for(const file of ['sidepanel.html','background.js','design-tokens.js','i18n.js','figma-icons.js','geometry.js','css-values.js','layout-icons.js','spacing.js','box-model.js','review.js','review-overrides.js','review-panel.js','inspect.js']) copyFileSync(join(repo,file),join(extension,file));
+  for(const file of ['sidepanel.html','background.js','design-tokens.js','i18n.js','figma-icons.js','geometry.js','css-values.js','layout-icons.js','spacing.js','box-model.js','review.js','review-overrides.js','review-panel.js','inspector-platform.js','inspector-overlay.js','inspector-ui.js','inspect.js']) copyFileSync(join(repo,file),join(extension,file));
   require('node:fs').cpSync(join(repo,'assets','icons'),join(extension,'assets','icons'),{recursive:true});
   require('node:fs').mkdirSync(join(extension,'assets','fix-notes'),{recursive:true});
   for(const file of ['copyAll','record','pencil','complete','copy','more','folder','delete','edit'])copyFileSync(join(repo,'assets','fix-notes',file+'.svg'),join(extension,'assets','fix-notes',file+'.svg'));
@@ -116,6 +116,11 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
   const pageTarget=await until(async()=>(await targets()).find(t=>t.url===url),'test page');
   page=await CDP.connect(pageTarget.webSocketDebuggerUrl);
   await page.call('Page.enable'); await page.call('DOM.enable'); await page.call('Runtime.enable');
+  if(process.env.UI_COVERAGE){
+    await page.call('Profiler.enable');
+    await page.call('Profiler.startPreciseCoverage',{callCount:true,detailed:true});
+    coveragePage=page;
+  }
   if(process.env.BROWSER_TEST){
     await until(()=>page.eval("['pass','fail'].includes(document.body.dataset.result)"),'Standalone browser checks');
     const result=await page.eval("({status:document.body.dataset.result,text:document.querySelector('#result').textContent})");
@@ -155,6 +160,23 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
   assert.equal(await control(a=>a.class==='panel','return getComputedStyle(this).lineHeight'),'15.6px','120 percent line height');
   assert.equal(await control(a=>a.class==='panel',"return getComputedStyle(this).fontFamily.includes('Design Inspect IBM Plex Mono')"),true);
   assert.equal(await control(a=>a.class==='panel',"return [...this.querySelectorAll('*')].every(node=>parseFloat(getComputedStyle(node).fontSize)>=11)"),true,'No content below 11px');
+  if(process.env.RENDER_TEST){
+    const measure=()=>control(a=>a.class==='panel',`return new Promise(resolve=>{
+      let updates=0;const observer=new MutationObserver(()=>updates++);
+      observer.observe(this.getRootNode().querySelector("svg.measurements"),{childList:true});setTimeout(()=>{observer.disconnect();resolve(updates);},600);
+    })`);
+    await mode('use');const use=await measure();await mode('inspect');
+    await page.eval("document.querySelector('#main').click()");await delay(200);
+    const idle=await measure();
+    const pointerMeasure=measure();
+    const target=await page.eval("(()=>{const r=document.querySelector('#main').getBoundingClientRect();return {x:r.right+30,y:r.y+2}})()");
+    for(let i=0;i<8;i++){await page.call('Input.dispatchMouseEvent',{type:'mouseMoved',x:target.x+i,y:target.y});await delay(24);}
+    const pointer=await pointerMeasure;
+    await page.eval("document.querySelector('#main').animate([{transform:'translateX(0)'},{transform:'translateX(40px)'}],1200)");
+    const animated=await measure();
+    console.log({use,idle,pointer,animated});
+    assert(idle<=3 && use<=1 && pointer>idle && animated>idle,'Moving pointer and animated geometry update the overlay');return;
+  }
   if(process.env.OVERRIDE_RESTORE_TEST){
     const saved=()=>worker.eval(`reviewStore.run(${tabId},'get')`);
     async function editColor(value){
@@ -170,9 +192,20 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
     await delay(150);
     assert.equal(await page.eval("getComputedStyle(document.querySelector('#main')).color"),'rgb(255, 0, 0)','Resize retains override');
     await editColor('green');
+    const delayedMount=await page.call('Page.addScriptToEvaluateOnNewDocument',{source:`
+      if(window===top)document.addEventListener('DOMContentLoaded',()=>{
+        const element=document.querySelector('#main'),anchor=document.createComment('mount');
+        element.replaceWith(anchor);
+        const marker=document.body.appendChild(document.createElement('span'));
+        const timer=setInterval(()=>marker.replaceChildren(document.createTextNode('loading')),25);
+        setTimeout(()=>anchor.replaceWith(element),750);
+        setTimeout(()=>clearInterval(timer),8000);
+      });
+    `});
     await page.call('Page.reload');
     await until(()=>page.eval("!!document.querySelector('design-inspect-overlay')"),'Inspector reopens on reload');
-    await until(()=>page.eval("getComputedStyle(document.querySelector('#main')).color==='rgb(0, 128, 0)'"),'Saved override restored after reload');
+    await until(()=>page.eval("document.querySelector('#main') && getComputedStyle(document.querySelector('#main')).color==='rgb(0, 128, 0)'"),'Delayed mount restored during continuous page changes');
+    await page.call('Page.removeScriptToEvaluateOnNewDocument',{identifier:delayedMount.identifier});
     await mode('inspect');await page.eval("document.querySelector('#main').click()");
     await page.eval("document.querySelector('#main').style.color='blue'");
     await delay(150);
@@ -193,11 +226,21 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
       await control(a=>a['data-language']===next,'this.click()');
       await until(()=>ui(`return this.getRootNode().host.lang==='${next}'`),'Language '+next);
       await until(()=>worker.eval(`chrome.storage.local.get('designInspectLanguage').then(s=>s.designInspectLanguage==='${next}')`),'Language preference saved');
+      await until(()=>ui("const menu=this.querySelector('.settings-menu'),r=menu.getBoundingClientRect();return menu.hidden||(r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight)"),'Settings remain inside viewport after language change');
     };
     await until(()=>ui("return this.getRootNode().host.lang==='ru'&&this.textContent.includes('Горячие клавиши в инспекте')"),'System language Russian');
+    await mode('use');
+    assert(await ui("const message=this.querySelector('.content-message'),notes=this.querySelector('.notes-onboarding');return getComputedStyle(message).textAlign==='left'&&notes.previousElementSibling.classList.contains('shortcut-onboarding')&&notes.textContent.includes('Запись правок начнётся автоматически')"),'Use message left aligned and translated notes onboarding follows shortcuts');
+    await mode('inspect');
+    assert(await ui("return !this.querySelector('.notes-onboarding')"),'Notes onboarding appears in Use only');
     await control(a=>a.class?.split(' ').includes('settings-button'),'this.click()');
+    assert(await ui("return [...this.querySelectorAll('.settings-options button')].every(button=>{const s=getComputedStyle(button);return s.fontFamily.includes('Design Inspect IBM Plex Sans')&&s.fontSize==='14px'&&s.fontWeight==='400'&&s.lineHeight==='20px'&&s.alignItems==='center'&&s.justifyContent==='center'&&s.paddingTop===s.paddingBottom;})"),'All settings choices share font and vertical alignment');
     const inspectMark=await ui("return this.querySelector('.inspect-label').innerHTML");
     await language('en');
+    await mode('use');
+    assert(await ui("return this.querySelector('.notes-onboarding').textContent.includes('Recording starts automatically.')"),'Notes onboarding switches to English');
+    await mode('inspect');
+    await control(a=>a.class?.split(' ').includes('settings-button'),'this.click()');
     assert(await ui("return this.textContent.includes('Inspect mode shortcuts')&&this.querySelector('.settings-label').textContent==='Units'"),'English UI restored');
     await language('ru');
     assert(await ui("return this.textContent.includes('Настройки')||this.querySelector('.settings-button').title==='Настройки'"),'Russian accessible labels');
@@ -242,6 +285,7 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
     await language('ru');
     if(process.env.SCREENSHOT_PATH){
       await control(a=>a.class?.split(' ').includes('settings-button'),'this.click()');
+      await until(()=>ui("const r=this.querySelector('.settings-menu').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight"),'Side panel settings fit viewport');
       assert(await ui("return [...this.querySelectorAll('.settings-options button')].every(button=>button.scrollHeight<=button.clientHeight&&button.scrollWidth<=button.clientWidth)"),'Russian setting options fit their controls');
       writeFileSync(process.env.SCREENSHOT_PATH,Buffer.from((await page.call('Page.captureScreenshot',{format:'png'})).data,'base64'));
     }
@@ -542,6 +586,10 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
     assert(await ui("const title=this.querySelector('.review-note-title'),s=getComputedStyle(title),range=document.createRange();range.selectNodeContents(title.lastChild);return s.fontSize==='14px'&&s.fontWeight==='400'&&Math.abs(range.getBoundingClientRect().left-this.querySelector('.review-note-time').getBoundingClientRect().left)<0.5"),'Card title is 14px Regular and description aligns with its text');
     assert.match(await ui("return this.querySelector('.review-note-time').textContent"),/^\d{2}:\d{2}:\d{2}, \d{2}\/\d{2}$/,'Last edit time precedes date with comma');
     assert(await ui("return this.querySelector('.review-copy-all').hidden"),'Copy all hidden for active notes');
+    await ui("const button=this.querySelector('.review-more');button.focus();button.click()");
+    await worker.eval(`reviewStore.run(${tabId},'get').then(result=>chrome.tabs.sendMessage(${tabId},{channel:'design-inspect',type:'review-updated',result},{frameId:0}))`);
+    assert(await ui("const button=this.querySelector('.review-more');return this.getRootNode().activeElement===button && button.getAttribute('aria-expanded')==='true'"),'Refreshing notes preserves keyboard focus and the open menu');
+    await ui("this.querySelector('.review-more').click()");
     for(const theme of ['light','dark']){
       await ui(`this.querySelector('[data-theme-choice=${theme}]').click()`);
       assert(await ui("const ref=getComputedStyle(this.querySelector('.eyedropper-button'));return [...this.querySelectorAll('.header-button')].every(b=>{const s=getComputedStyle(b);return s.backgroundColor===ref.backgroundColor&&s.color===ref.color})"),'Delete, Copy all and Start new reuse header colors in '+theme);
@@ -676,7 +724,7 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
       commit('font-size','22px');o.reset(el,'font-size');check(getComputedStyle(el).fontSize==='16px','Font shorthand restoration');
       el.style.color='red';o.clear();check(el.style.color==='red'&&getComputedStyle(el).paddingRight==='16px','Unrelated application styles retained');
       const changed=designInspectOverrides.create(document);changed.setContext('desktop');changed.commit(el,'padding-top',changed.prepare(el,'padding-top','24px'));
-      el.style.paddingRight='10px';changed.count();check(changed.lost,'External family mutation reported');changed.clear();
+      el.style.paddingRight='10px';changed.count();check(!changed.lost,'Counting has no side effects');changed.reconcile();check(changed.lost,'External family mutation reported');changed.clear();
       check(getComputedStyle(el).paddingRight==='10px'&&getComputedStyle(el).paddingTop==='16px','External family change retained, owned override removed');el.remove();
     })()`);
     await page.eval(`(()=>{
@@ -1328,6 +1376,10 @@ const clickInside = ctx => page.eval("document.querySelector('#inside').click()"
   await until(()=>page.eval("!document.querySelector('design-inspect-overlay')",cross),'Cross-origin frame cleanup after pending attachment');
   console.log('PASS: thin midpoint measurements, persistent separated orange badges, dashed guides, zero suppression, same/cross-origin frames, shared panel, permissions, variables/rem, shortcuts, mode sync, dropdown focus, dynamic frames, cleanup');
 })().catch(error=>{console.error(error);if(page?.errors.length)console.error(page.errors.join('\n'));process.exitCode=1;}).finally(async()=>{
+  if(coveragePage?.socket.readyState===WebSocket.OPEN){
+    const {result}=await coveragePage.call('Profiler.takePreciseCoverage');
+    writeFileSync(process.env.UI_COVERAGE,JSON.stringify(result.filter(script=>script.url.startsWith('chrome-extension://'))));
+  }
   page?.close();sidePage?.close();sitePage?.close(); worker?.close();
   if(chrome && chrome.exitCode===null) {chrome.kill('SIGTERM'); await Promise.race([new Promise(r=>chrome.once('exit',r)),delay(2000)]); if(chrome.exitCode===null) chrome.kill('SIGKILL');}
   for(const socket of sockets) socket.destroy(); main.close(); other.close();

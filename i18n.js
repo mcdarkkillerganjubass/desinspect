@@ -1,6 +1,8 @@
 // UI translations are applied only inside the inspector; inspected data and exports stay unchanged.
 (() => {
   const ru = {
+    'Fix notes describe the changes you want to make to a website in Markdown, so you can share them with an AI agent or developer. Switch to inspect mode, select an element and edit its properties or add a free-form comment. Recording starts automatically.':'Заметки позволяют описывать ожидаемые изменения на сайте в md формате, чтобы передать ИИ-агенту или разработчику для правок. Перейдите в режим inspect, выберите элемент и измените его свойства или добавьте свободный комментарий. Запись правок начнётся автоматически.',
+    'All changes are collected in one note until you stop recording or start a new one. Click “Show before” to compare the result. Copy or download the note as Markdown.':'Все правки собираются в одну заметку, пока вы не остановите ее запись или не начнете новую. Нажмите «Показать до», чтобы сравнить результат. Скопируйте или скачайте заметку в Markdown.',
     'Element or page changed. Select it again.':'Элемент или страница изменились. Выберите элемент заново.',
     'Saved, but the page changed before preview could apply.':'Сохранено, но страница изменилась до применения предпросмотра.',
     'Settings':'Настройки','Units':'Единицы измерения','Theme':'Тема','View':'Вид','Language':'Язык',
@@ -10,8 +12,9 @@
     'Eyedropper':'Пипетка','Eyedropper — I':'Пипетка — I','Inspect mode shortcuts':'Горячие клавиши в инспекте',
     'Clear selection':'Снять выбор',
     'Select children':'Выбрать дочерние элементы','Select parent':'Выбрать родителя','Measure distance to the selected element':'Измерить расстояние до выбранного объекта',
-    'Use mode — interact with the website, then return to Inspect':'Режим взаимодействия — работайте с сайтом, затем вернитесь в inspect',
-    'Click an element to inspect its properties':'Нажмите на элемент, чтобы изучить его свойства',
+    'Enable Inspect to check the website':'Для проверки сайта включи Inspect',
+    'To check the website, enable':'Для проверки сайта включи',
+    'Click an element to inspect its properties':'Нажмите на элемент для просмотра свойств',
     'Select an element on the page to inspect':'Выберите элемент на странице для инспекции',
     'Open Design Inspect from the extension icon to inspect this page':'Откройте Design Inspect через значок расширения для инспекции этой страницы',
     'Show applicable properties':'Показать применимые свойства','Show all properties':'Показать все свойства',
@@ -20,16 +23,16 @@
     'Element hierarchy':'Иерархия элементов','Parent':'Родитель','Current':'Текущий','Child':'Дочерний',
     'CSS size':'Размер в CSS','Box model: margin, border, padding and content':'Блочная модель: margin, border, padding и content',
     'Fix notes':'Заметки с правками','Fix notes list':'Список заметок об исправлениях','Note actions':'Действия с заметкой',
-    'Change any object via plugin to start fix note. It collects all the fixes across the browser tab to send them to ur dev or AI in structured md. file':'Измените любой элемент через плагин, чтобы создать заметку. Все исправления в этой вкладке собираются в структурированный Markdown-файл для разработчика или ИИ.',
+    'Your fix recordings will be stored here':'Здесь будут храниться записи правок',
     'Recording':'Записываются','Completed':'Завершены',
     'Active fix note':'Активная заметка','Completed fix note':'Завершённая заметка','Copy all':'Все заметки',
-    'Start new':'Новая запись','Copy':'Скопировать','More':'Ещё','Download':'Скачать','Delete':'Удалить правку',
+    'Start new':'Новая запись','Copy':'Скопировать','More':'Ещё','Download':'Скачать','Delete':'Удалить заметку',
     'Show before':'Показать до','Show after':'Показать после','Complete recording':'Завершить запись',
     'Export unsaved changes':'Экспортировать несохранённые изменения','Fixes copied':'Исправления скопированы',
     'Comment for fix note':'Комментарий к правке','Add':'Добавить','Update':'Обновить','Save':'Сохранить',
     'Edit':'Изменить','Edited':'Изменено','Variable':'Переменная','Delete edit':'Удалить правку','Save edit':'Сохранить изменение',
     'Some visual overrides were reset because the element changed. Saved corrections remain in the document.':'Часть визуальных правок сброшена из-за изменения элемента. Сохранённые исправления остались в документе.',
-    'Iframe appeared. Allow inspect':'Обнаружен iframe. Разрешить инспекцию',
+    'Allow iframe inspection':'Разрешить просмотр Iframe',
     'Could not request access. Click to retry':'Не удалось запросить доступ. Нажмите, чтобы повторить',
     'Access denied. Click to retry':'Доступ запрещён. Нажмите, чтобы повторить','Iframe unavailable. Retry inspect':'Iframe недоступен. Повторить инспекцию',
     'Could not switch view. Try again.':'Не удалось переключить вид. Попробуйте ещё раз.',
@@ -97,6 +100,11 @@
     function visit(node){
       if(node.nodeType===3){
         const parent=node.parentElement;
+        if(parent?.dataset.i18nKey){
+          const value=translate(parent.dataset.i18nKey,language);
+          if(node.data!==value)node.data=value;
+          return;
+        }
         if(parent&&!parent.closest(dataText)&&parent.closest(uiText))updateValue(node,'text',node.data,value=>node.data=value);
         return;
       }
@@ -112,6 +120,7 @@
     const observer=new MutationObserver(records=>{
       observer.disconnect();
       for(const record of records){
+        if(record.target.closest?.('svg.measurements'))continue;
         if(record.type==='childList')for(const node of record.addedNodes)visit(node);
         else visit(record.target);
       }
