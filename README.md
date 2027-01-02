@@ -62,7 +62,7 @@ Quick manual check:
 2. Add a comment, switch Before/After, then select another element to verify automatic return to After.
 3. Reset one parameter and export; verify the reset parameter is absent while the comment remains.
 4. Navigate in the same tab, reopen the inspector as needed, and add another correction. Export should contain both pages.
-5. Reload the page: the card retains saved counts, while the website has no restored historical overrides.
+5. Reload the page while a note is recording: the card retains saved counts and compatible overrides reappear. If a target is missing, changed or ambiguous, or its original CSS property no longer matches, the preview is skipped and the correction remains in the note.
 6. Stop, start a new document, and verify that the old document remains available for export.
 
 ## Use and Inspect
